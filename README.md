@@ -18,6 +18,12 @@ sync several vaults from the same GitHub account.
 
 ---
 
+## Requirements
+
+- Obsidian **1.13.0 or later** (check under **Settings → About**).
+- A **GitHub account** (free).
+- An internet connection — offline edits are queued and synced when you are back online.
+
 ## Why it's free and private
 
 - Your notes live in **your own private GitHub repository**. No middleman server ever sees them.
