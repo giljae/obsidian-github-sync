@@ -34,10 +34,11 @@ export class ConflictModal extends Modal {
 
     const { contentEl } = this;
     contentEl.empty();
-    new Setting(contentEl)
-      .setName(`Sync conflict (${this.index + 1} / ${this.conflicts.length})`)
-      .setHeading();
-    contentEl.createEl("p", { text: `File: ${conflict.path}` });
+    new Setting(contentEl).setName("Resolve conflict").setHeading();
+    contentEl.createEl("p", {
+      cls: "github-repo-sync-conflict-file",
+      text: `File ${this.index + 1} of ${this.conflicts.length} · ${conflict.path}`,
+    });
 
     const changed = diffLines(conflict.ours, conflict.theirs).filter(
       (line) => line.kind !== "same"
@@ -55,22 +56,22 @@ export class ConflictModal extends Modal {
 
     const columns = contentEl.createDiv({ cls: "github-repo-sync-conflict-columns" });
     const mine = columns.createDiv({ cls: "github-repo-sync-conflict-column" });
-    mine.createDiv({ cls: "github-repo-sync-conflict-label", text: "Your version" });
+    mine.createDiv({ cls: "github-repo-sync-conflict-label", text: "This device" });
     mine.createEl("pre", { text: conflict.ours });
 
     const theirs = columns.createDiv({ cls: "github-repo-sync-conflict-column" });
-    theirs.createDiv({ cls: "github-repo-sync-conflict-label", text: "Remote version" });
+    theirs.createDiv({ cls: "github-repo-sync-conflict-label", text: "From GitHub" });
     theirs.createEl("pre", { text: conflict.theirs });
 
     const buttons = contentEl.createDiv({ cls: "github-repo-sync-conflict-buttons" });
     buttons
-      .createEl("button", { text: "Keep mine", cls: "mod-cta" })
+      .createEl("button", { text: "Keep this device", cls: "mod-cta" })
       .addEventListener("click", () => void this.choose(conflict.ours));
     buttons
-      .createEl("button", { text: "Keep theirs" })
+      .createEl("button", { text: "Keep GitHub" })
       .addEventListener("click", () => void this.choose(conflict.theirs));
     buttons
-      .createEl("button", { text: "Open in editor" })
+      .createEl("button", { text: "Open file" })
       .addEventListener("click", () => {
         this.close();
         void this.app.workspace.openLinkText(conflict.path, "", false);

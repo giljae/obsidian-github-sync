@@ -2,12 +2,12 @@ import type { Plugin } from "obsidian";
 import type { SyncStatus } from "../types";
 
 const LABELS: Record<SyncStatus, string> = {
-  idle: "✓ Synced",
-  pulling: "↓ Syncing…",
-  pushing: "↑ Syncing…",
-  conflict: "⚠ Conflict",
-  error: "✗ Sync Error",
-  connecting: "… Connecting",
+  idle: "✓ Up to date",
+  pulling: "Checking GitHub…",
+  pushing: "Publishing…",
+  conflict: "⚠ Needs review",
+  error: "✗ Sync failed",
+  connecting: "Connecting to GitHub…",
 };
 
 /** Status-bar indicator in the bottom-right corner. */

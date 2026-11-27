@@ -57,7 +57,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
     }
 
     // ── Automatic sync ───────────────────────────────────────────────────────
-    new Setting(containerEl).setName("Automatic sync").setHeading();
+    new Setting(containerEl).setName("Sync schedule").setHeading();
 
     new Setting(containerEl)
       .setName("Auto-sync on change")
@@ -109,7 +109,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
       );
 
     // ── Exclusions ───────────────────────────────────────────────────────────
-    new Setting(containerEl).setName("Exclusions").setHeading();
+    new Setting(containerEl).setName("What to sync").setHeading();
 
     new Setting(containerEl)
       .setName("Excluded patterns")
@@ -135,7 +135,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
       );
 
     // ── Manual sync ──────────────────────────────────────────────────────────
-    new Setting(containerEl).setName("Manual sync").setHeading();
+    new Setting(containerEl).setName("Run a sync").setHeading();
 
     new Setting(containerEl)
       .setName("Sync now")
@@ -160,13 +160,15 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
       const flow = await requestDeviceCode();
 
       const panel = this.containerEl.createDiv({ cls: "github-repo-sync-device-panel" });
+      panel.createEl("p", { text: "Authorize on GitHub" });
       panel.createEl("p", {
-        text: "Open this URL in your browser and enter the code below:",
+        text: "In your browser, open the link below and type this code.",
+        cls: "setting-item-description",
       });
       panel.createEl("a", { text: flow.verification_uri, href: flow.verification_uri });
       panel.createDiv({ text: flow.user_code, cls: "github-repo-sync-user-code" });
       panel.createEl("p", {
-        text: "Waiting for you to approve in the browser…",
+        text: "Waiting for you to finish in the browser…",
         cls: "setting-item-description",
       });
 

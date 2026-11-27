@@ -85,12 +85,13 @@ Do this on **every device**, with the **same GitHub account**.
 2. A panel shows a URL and an 8-character code:
 
    ```
-   Open this URL in your browser and enter the code below:
+   Authorize on GitHub
+   In your browser, open the link below and type this code.
    https://github.com/login/device
 
               AB12-CD34
 
-   Waiting for you to approve in the browser…
+   Waiting for you to finish in the browser…
    ```
 
 3. Your browser opens automatically. Enter the code, review the access request (it asks for access to **private repositories**), and click **Authorize**.
@@ -164,11 +165,11 @@ The bottom-right corner shows the current state:
 
 | Indicator | Meaning |
 |---|---|
-| `✓ Synced` | All good, fully in sync |
-| `↓ Syncing…` | Pulling from GitHub |
-| `↑ Syncing…` | Pushing to GitHub |
-| `⚠ Conflict` | Two devices edited the same file — action needed |
-| `✗ Sync Error` | Network or authentication issue |
+| `✓ Up to date` | All good, fully in sync |
+| `Checking GitHub…` | Pulling from GitHub |
+| `Publishing…` | Pushing to GitHub |
+| `⚠ Needs review` | Two devices edited the same file — action needed |
+| `✗ Sync failed` | Network or authentication issue |
 
 Click it to sync now. You can also use the command palette: **GitHub Repo Sync: Sync vault now**.
 
@@ -190,26 +191,26 @@ A conflict happens when the **same file** is edited on two devices before either
 has synced. The plugin shows a side-by-side modal:
 
 ```
-Sync Conflict (1 / 2)
-File: notes/daily/2025-06-01.md
+Resolve conflict
+File 1 of 2 · notes/daily/2025-06-01.md
 
 Changed lines:
 - meeting at 3pm
 + meeting at 4pm
 
-┌── Your version ──┐   ┌── Remote version ──┐
-│ # June 1         │   │ # June 1           │
-│ meeting at 3pm   │   │ meeting at 4pm     │
-└──────────────────┘   └────────────────────┘
+┌── This device ──┐   ┌── From GitHub ──┐
+│ # June 1        │   │ # June 1        │
+│ meeting at 3pm  │   │ meeting at 4pm  │
+└─────────────────┘   └─────────────────┘
 
-[ Keep Mine ]  [ Keep Theirs ]  [ Open in Editor ]
+[ Keep this device ]  [ Keep GitHub ]  [ Open file ]
 ```
 
 | Button | Action |
 |---|---|
-| **Keep Mine** | Use this device's version; discard the remote change |
-| **Keep Theirs** | Use the remote version; discard the local change |
-| **Open in Editor** | Close the modal and open the file to merge by hand |
+| **Keep this device** | Use this device's version; discard the remote change |
+| **Keep GitHub** | Use the remote version; discard the local change |
+| **Open file** | Close the modal and open the file to merge by hand |
 
 Until every conflicted file is resolved, nothing is pushed and auto-sync stays
 paused (the status bar shows `⚠ Conflict`). The pending conflict survives an
@@ -272,7 +273,7 @@ the OS housekeeping files above.
 
 **"Access denied"** — You cancelled the browser approval. Click **Connect GitHub** to try again.
 
-**`✗ Sync Error`** — Check your connection first. Then open **Settings → GitHub Repo Sync**; if you appear signed out, reconnect. GitHub tokens can be revoked, and reconnecting issues a fresh one.
+**`✗ Sync failed`** — Check your connection first. Then open **Settings → GitHub Repo Sync**; if you appear signed out, reconnect. GitHub tokens can be revoked, and reconnecting issues a fresh one.
 
 **"This repository already has content and this vault is not empty"** — The plugin will not overwrite either side. Pick a different (empty) repository, or create an empty vault and clone into it. Nothing was changed.
 
