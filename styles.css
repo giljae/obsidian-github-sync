@@ -84,3 +84,18 @@
   border-radius: var(--radius-s);
   background: var(--background-modifier-border);
 }
+
+/* Device flow panel */
+.github-repo-sync-device-panel {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: 12px;
+  margin: 8px 0;
+}
+.github-repo-sync-user-code {
+  font-family: var(--font-monospace);
+  font-size: 1.6em;
+  letter-spacing: 0.15em;
+  text-align: center;
+  margin: 8px 0;
+}
