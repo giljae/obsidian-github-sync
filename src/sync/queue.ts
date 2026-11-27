@@ -69,8 +69,8 @@ export class SyncQueue {
   }
 
   private run(): Promise<void> {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
+    if (this.debounceTimer !== null) {
+      window.clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
     return this.chain(() => this.runBody());
