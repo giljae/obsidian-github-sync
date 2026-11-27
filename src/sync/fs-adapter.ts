@@ -2,8 +2,10 @@ import { Buffer } from "buffer/";
 import type { DataAdapter } from "obsidian";
 
 /** Node-style error carrying an errno `code`, which isomorphic-git inspects. */
-function fsError(code: string, message: string): Error & { code: string } {
-  return Object.assign(new Error(message), { code });
+function fsErr(code: string, message: string): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string };
+  err.code = code;
+  return err;
 }
 
 export interface FsStats {
@@ -21,6 +23,13 @@ export interface FsStats {
   isSymbolicLink(): boolean;
 }
 
+export interface AdapterStat {
+  type: "file" | "folder";
+  size?: number;
+  mtime?: number;
+  ctime?: number;
+}
+
 export interface FsPromises {
   readFile(path: string, options?: { encoding?: string }): Promise<Buffer | string>;
   writeFile(path: string, data: string | Buffer | Uint8Array): Promise<void>;
@@ -36,133 +45,150 @@ export interface FsPromises {
 }
 
 /**
- * Bridge Obsidian's DataAdapter to the fs-like interface isomorphic-git needs.
+ * A Node-ish filesystem built on Obsidian's DataAdapter, for isomorphic-git.
  *
- * isomorphic-git hands in paths prefixed with the vault base path; the adapter
- * only understands vault-relative paths, so the prefix is stripped. On mobile
- * the base path is "" and paths are already relative.
+ * isomorphic-git works in terms of paths prefixed with the vault base path; the
+ * adapter only understands vault-relative paths. On mobile the base path is empty
+ * and isomorphic-git's paths are already relative, so they pass through.
  */
-export function createFsAdapter(
-  adapter: DataAdapter,
-  vaultPath: string
-): { promises: FsPromises } {
-  const base = vaultPath.replace(/\\/g, "/").replace(/\/+$/, "");
+class AdapterFs implements FsPromises {
+  private readonly base: string;
 
-  function rel(absPath: string): string {
-    const normalised = absPath.replace(/\\/g, "/");
-    if (base && (normalised === base || normalised.startsWith(`${base}/`))) {
-      return normalised.slice(base.length).replace(/^\/+/, "");
+  constructor(
+    private readonly adapter: DataAdapter,
+    vaultPath: string
+  ) {
+    this.base = vaultPath.replace(/\\/g, "/").replace(/\/+$/, "");
+  }
+
+  /** Absolute (isomorphic-git) path → vault-relative (adapter) path. */
+  private relative(path: string): string {
+    const normalised = path.replace(/\\/g, "/");
+    const insideBase =
+      this.base !== "" &&
+      (normalised === this.base || normalised.startsWith(`${this.base}/`));
+    if (insideBase) {
+      return normalised.slice(this.base.length).replace(/^\/+/, "");
     }
     if (normalised === "." || normalised === "/") return "";
     return normalised.replace(/^\/+/, "");
   }
 
-  const promises: FsPromises = {
-    async readFile(path, options) {
-      try {
-        const content = await adapter.readBinary(rel(path));
-        if (options?.encoding === "utf8") return Buffer.from(content).toString("utf8");
-        return Buffer.from(content);
-      } catch {
-        throw fsError("ENOENT", `ENOENT: no such file or directory, open '${path}'`);
+  private async makeParent(relativePath: string): Promise<void> {
+    const slash = relativePath.lastIndexOf("/");
+    if (slash <= 0) return;
+    try {
+      await this.adapter.mkdir(relativePath.slice(0, slash));
+    } catch {
+      /* parent already exists */
+    }
+  }
+
+  async readFile(path: string, options?: { encoding?: string }): Promise<Buffer | string> {
+    let raw: ArrayBuffer;
+    try {
+      raw = await this.adapter.readBinary(this.relative(path));
+    } catch {
+      throw fsErr("ENOENT", `ENOENT: no such file or directory, open '${path}'`);
+    }
+    const buffer = Buffer.from(raw);
+    return options?.encoding === "utf8" ? buffer.toString("utf8") : buffer;
+  }
+
+  async writeFile(path: string, data: string | Buffer | Uint8Array): Promise<void> {
+    const relativePath = this.relative(path);
+    await this.makeParent(relativePath);
+    if (typeof data === "string") {
+      await this.adapter.write(relativePath, data);
+      return;
+    }
+    // Copy into a fresh ArrayBuffer so a view over a larger buffer is not written.
+    const bytes = Uint8Array.from(data);
+    await this.adapter.writeBinary(relativePath, bytes.buffer);
+  }
+
+  async unlink(path: string): Promise<void> {
+    try {
+      await this.adapter.remove(this.relative(path));
+    } catch {
+      /* already gone */
+    }
+  }
+
+  async readdir(path: string): Promise<string[]> {
+    let listing: { files: string[]; folders: string[] };
+    try {
+      listing = await this.adapter.list(this.relative(path));
+    } catch {
+      throw fsErr("ENOENT", `ENOENT: no such file or directory, scandir '${path}'`);
+    }
+    const baseName = (full: string): string => full.slice(full.lastIndexOf("/") + 1);
+    return [...listing.folders.map(baseName), ...listing.files.map(baseName)];
+  }
+
+  async mkdir(path: string): Promise<void> {
+    try {
+      await this.adapter.mkdir(this.relative(path));
+    } catch {
+      /* already exists */
+    }
+  }
+
+  async rmdir(): Promise<void> {
+    /* isomorphic-git only uses this during cleanup — a no-op is safe */
+  }
+
+  async stat(path: string): Promise<FsStats> {
+    const relativePath = this.relative(path);
+
+    let info: AdapterStat | null;
+    if (relativePath === "") {
+      info = { type: "folder", size: 0, mtime: Date.now(), ctime: Date.now() };
+    } else {
+      info = await this.adapter.stat(relativePath).catch(() => null);
+      if (!info) {
+        throw fsErr("ENOENT", `ENOENT: no such file or directory, stat '${path}'`);
       }
-    },
+    }
 
-    async writeFile(path, data) {
-      const relative = rel(path);
-      const parts = relative.split("/");
-      if (parts.length > 1) {
-        try {
-          await adapter.mkdir(parts.slice(0, -1).join("/"));
-        } catch {
-          /* parent already exists */
-        }
-      }
-      if (typeof data === "string") {
-        await adapter.write(relative, data);
-      } else {
-        // Copy into a fresh ArrayBuffer: the source may view a larger buffer.
-        const exact = new ArrayBuffer(data.byteLength);
-        new Uint8Array(exact).set(data);
-        await adapter.writeBinary(relative, exact);
-      }
-    },
+    const isDirectory = info.type !== "file";
+    const now = Date.now();
+    return {
+      type: isDirectory ? "dir" : "file",
+      mode: isDirectory ? 0o040755 : 0o100644,
+      size: info.size ?? 0,
+      ino: 0,
+      mtimeMs: info.mtime ?? now,
+      ctimeMs: info.ctime ?? now,
+      uid: 1,
+      gid: 1,
+      dev: 1,
+      isFile: () => !isDirectory,
+      isDirectory: () => isDirectory,
+      isSymbolicLink: () => false,
+    };
+  }
 
-    async unlink(path) {
-      try {
-        await adapter.remove(rel(path));
-      } catch {
-        /* not found — nothing to do */
-      }
-    },
+  async lstat(path: string): Promise<FsStats> {
+    return this.stat(path);
+  }
 
-    async readdir(path) {
-      try {
-        const result = await adapter.list(rel(path));
-        const files = result.files.map((f) => f.split("/").pop() as string);
-        const folders = result.folders.map((f) => f.split("/").pop() as string);
-        return [...folders, ...files];
-      } catch {
-        throw fsError("ENOENT", `ENOENT: no such file or directory, scandir '${path}'`);
-      }
-    },
+  async readlink(path: string): Promise<string> {
+    throw fsErr("EINVAL", `EINVAL: readlink is not supported '${path}'`);
+  }
 
-    async mkdir(path) {
-      try {
-        await adapter.mkdir(rel(path));
-      } catch {
-        /* already exists */
-      }
-    },
+  async symlink(): Promise<void> {
+    throw fsErr("EINVAL", "EINVAL: symlink is not supported");
+  }
 
-    async rmdir() {
-      /* isomorphic-git calls rmdir on cleanup — safe to ignore */
-    },
+  async chmod(): Promise<void> {
+    /* chmod is a no-op where there is no POSIX mode */
+  }
+}
 
-    async stat(path) {
-      try {
-        const relPath = rel(path);
-        const s =
-          relPath === ""
-            ? { type: "folder", size: 0, mtime: Date.now(), ctime: Date.now() }
-            : await adapter.stat(relPath);
-        if (!s) throw new Error("no stat");
-        const isDir = s.type !== "file";
-        return {
-          type: isDir ? "dir" : "file",
-          mode: isDir ? 0o040755 : 0o100644,
-          size: s.size ?? 0,
-          ino: 0,
-          mtimeMs: s.mtime ?? Date.now(),
-          ctimeMs: s.ctime ?? Date.now(),
-          uid: 1,
-          gid: 1,
-          dev: 1,
-          isFile: () => !isDir,
-          isDirectory: () => isDir,
-          isSymbolicLink: () => false,
-        };
-      } catch {
-        throw fsError("ENOENT", `ENOENT: no such file or directory, stat '${path}'`);
-      }
-    },
-
-    async lstat(path) {
-      return promises.stat(path);
-    },
-
-    async readlink(path) {
-      throw fsError("EINVAL", `EINVAL: readlink not supported '${path}'`);
-    },
-
-    async symlink() {
-      throw fsError("EINVAL", "EINVAL: symlink not supported");
-    },
-
-    async chmod() {
-      /* no-op on mobile */
-    },
-  };
-
-  return { promises };
+export function createFsAdapter(
+  adapter: DataAdapter,
+  vaultPath: string
+): { promises: FsPromises } {
+  return { promises: new AdapterFs(adapter, vaultPath) };
 }
