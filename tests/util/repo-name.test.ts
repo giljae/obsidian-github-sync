@@ -12,4 +12,9 @@ describe("vaultNameToRepoName", () => {
   it("falls back when the name has no alphanumerics", () => {
     expect(vaultNameToRepoName("***")).toBe("obsidian-vault");
   });
+  it("does not double the obsidian prefix", () => {
+    expect(vaultNameToRepoName("obsidian-sync-test")).toBe("obsidian-sync-test");
+    expect(vaultNameToRepoName("Obsidian Vault")).toBe("obsidian-vault");
+    expect(vaultNameToRepoName("obsidian")).toBe("obsidian-vault");
+  });
 });
