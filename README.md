@@ -59,7 +59,7 @@ match.
 
 1. Install the plugin (see [Installation](#installation)).
 2. Open **Settings → GitHub Repo Sync → Connect GitHub**. A browser window opens; approve the request (one click).
-3. Back in Obsidian, click **Select repository** and either pick one of your existing repositories or **create a new private one**.
+3. Back in Obsidian, open the plugin settings and click **Select repository**. The picker opens on **Use an existing repository**; pick one, or switch to **Create a new repository**. The **Repository** row then shows `github.com/<owner>/<name> (branch: <branch>)`.
 4. Done. The plugin uploads your vault and keeps it in sync from then on.
 
 To use the same notes on another device, install the plugin there and pick the
@@ -111,7 +111,7 @@ Do this on **every device**, with the **same GitHub account**.
    ```
 
 3. Your browser opens automatically. Enter the code, review the access request (it asks for access to **private repositories**), and click **Authorize**.
-4. Obsidian shows `Connected as @your-username.`
+4. Obsidian shows `Connected as @your-username.` and opens the repository picker.
 
 > The code expires after 15 minutes. If it expires, click **Connect GitHub** again.
 
@@ -119,23 +119,34 @@ Do this on **every device**, with the **same GitHub account**.
 
 ## Choosing a repository
 
-After connecting, click **Select repository** (or **Change repository** later).
-The picker lists every repository you can push to — your own, ones you
-collaborate on, and your organisations' — with a search box.
+After connecting, the settings show a **Repository** row. Until you pick one it
+reads *No repository selected yet.* with a **Select repository** button; once a
+repository is chosen it shows `github.com/<owner>/<name> (branch: <branch>)` and
+the button becomes **Change repository**. Both open the picker.
 
 ![The repository picker](./docs/screenshots/repo-picker.png)
 
-Pick any repository to use it, or use **Create new repository**:
+The picker has two views and opens on the first:
 
-- The name is prefilled from your vault (`My Notes` → `obsidian-my-notes`); you can change it.
-- **Private** is on by default — strongly recommended.
-- New repositories are created under your own GitHub account.
+- **Use an existing repository** — a searchable list of every repository you can
+  push to (your own, ones you collaborate on, and your organisations'). Click a
+  row to use it. Choose this when the notes already live in a repository — for
+  example, to bring the **same notes to another device**.
+- **Create a new repository** — creates a fresh private repository under your
+  own GitHub account:
+  - The name is prefilled from your vault (`My Notes` → `obsidian-my-notes`); you can change it.
+  - **Private** is on by default — strongly recommended.
+  - Pressing **Create repository** with an empty name does nothing.
+
+So: reuse an existing repository to share the same notes across devices, and
+create a new one when you are starting fresh.
 
 > **Use a repository for your notes, not for code.** The plugin maps your vault
 > to the repository root, so pointing it at a repository that already contains
 > something else (for example, the plugin's own source code) would mix the two.
 > The plugin refuses to start when both the repository and the vault already
-> have content — nothing is ever overwritten silently.
+> have content — nothing is ever overwritten silently, and the choice is not
+> saved (the previous repository, if any, stays selected).
 
 ### First-time behaviour
 

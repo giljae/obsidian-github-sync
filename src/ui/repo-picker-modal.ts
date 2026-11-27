@@ -2,6 +2,7 @@ import { App, Modal, Setting } from "obsidian";
 import { listRepos } from "../github/api";
 import { filterRepoItems, toRepoItems, type RepoItem } from "../util/repo-filter";
 import { vaultNameToRepoName } from "../util/repo-name";
+import { DEFAULT_REPO_PICKER_VIEW, type RepoPickerView } from "./repo-picker-state";
 
 export type RepoChoice =
   | { kind: "existing"; owner: string; name: string; branch: string }
@@ -14,19 +15,25 @@ export interface RepoPickerOptions {
 }
 
 /**
- * Searchable repo picker. Lists repos the user can push to, plus a
- * "create new" form prefilled with the vault-derived name.
+ * Repository picker with two views: "use an existing repository" (the default)
+ * and "create a new repository". Only one view is shown at a time so the
+ * existing-vs-create decision is explicit.
  */
 export class RepoPickerModal extends Modal {
   private items: RepoItem[] = [];
   private query = "";
-  private listEl!: HTMLElement;
+  private loading = true;
+  private loadError: string | null = null;
+  private view: RepoPickerView = DEFAULT_REPO_PICKER_VIEW;
+  private listEl: HTMLElement | null = null;
+  private panelsEl: HTMLElement | null = null;
+  private readonly tabButtons: Partial<Record<RepoPickerView, HTMLElement>> = {};
 
   constructor(app: App, private opts: RepoPickerOptions) {
     super(app);
   }
 
-  async onOpen(): Promise<void> {
+  onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
     new Setting(contentEl).setName("Select a repository").setHeading();
@@ -35,58 +42,78 @@ export class RepoPickerModal extends Modal {
       text: "Choose a private repository for this vault, or create a new one. Notes live in their own repo — never the plugin's own source repo.",
     });
 
-    this.renderCreateForm(contentEl);
-
-    new Setting(contentEl).setName("Existing repositories").setHeading();
-    new Setting(contentEl).setName("Search").addText((text) =>
-      text.setPlaceholder("Filter repositories…").onChange((value) => {
-        this.query = value;
-        this.renderList();
-      })
-    );
-
-    this.listEl = contentEl.createDiv({ cls: "github-repo-sync-repo-list" });
-    this.listEl.setText("Loading repositories…");
-
-    try {
-      this.items = toRepoItems(await listRepos(this.opts.token));
-    } catch (err) {
-      this.listEl.setText(
-        `Could not load repositories: ${err instanceof Error ? err.message : String(err)}`
-      );
-      return;
-    }
-    this.renderList();
+    this.renderTabs(contentEl);
+    this.panelsEl = contentEl.createDiv();
+    this.renderPanels();
+    void this.loadRepos();
   }
 
   onClose(): void {
     this.contentEl.empty();
   }
 
-  private renderCreateForm(container: HTMLElement): void {
-    const name = vaultNameToRepoName(this.opts.vaultName);
-    let chosenName = name;
+  private renderTabs(container: HTMLElement): void {
+    const bar = container.createDiv({ cls: "github-repo-sync-picker-tabs" });
+    const addTab = (view: RepoPickerView, label: string): void => {
+      const button = bar.createEl("button", { text: label, cls: "github-repo-sync-picker-tab" });
+      button.addEventListener("click", () => {
+        this.view = view;
+        this.renderPanels();
+      });
+      this.tabButtons[view] = button;
+    };
+    addTab("existing", "Use an existing repository");
+    addTab("create", "Create a new repository");
+  }
+
+  private renderPanels(): void {
+    if (!this.panelsEl) return;
+    this.panelsEl.empty();
+    this.listEl = null;
+
+    for (const view of ["existing", "create"] as RepoPickerView[]) {
+      this.tabButtons[view]?.toggleClass("is-active", this.view === view);
+    }
+
+    if (this.view === "existing") this.renderExistingPanel(this.panelsEl);
+    else this.renderCreatePanel(this.panelsEl);
+  }
+
+  private renderExistingPanel(container: HTMLElement): void {
+    new Setting(container).setName("Search").addText((text) =>
+      text
+        .setPlaceholder("Filter repositories…")
+        .setValue(this.query)
+        .onChange((value) => {
+          this.query = value;
+          this.renderList();
+        })
+    );
+
+    this.listEl = container.createDiv({ cls: "github-repo-sync-repo-list" });
+    this.renderList();
+  }
+
+  private renderCreatePanel(container: HTMLElement): void {
+    const defaultName = vaultNameToRepoName(this.opts.vaultName);
+    let chosenName = defaultName;
     let isPrivate = true;
     let description = `Obsidian vault: ${this.opts.vaultName}`;
-
-    new Setting(container).setName("Create new repository").setHeading();
 
     new Setting(container)
       .setName("Name")
       .setDesc("Created under your GitHub account.")
       .addText((text) =>
-        text.setValue(name).onChange((value) => {
+        text.setValue(defaultName).onChange((value) => {
           chosenName = value.trim();
         })
       );
 
-    new Setting(container)
-      .setName("Description")
-      .addText((text) =>
-        text.setValue(description).onChange((value) => {
-          description = value;
-        })
-      );
+    new Setting(container).setName("Description").addText((text) =>
+      text.setValue(description).onChange((value) => {
+        description = value;
+      })
+    );
 
     new Setting(container)
       .setName("Private")
@@ -114,11 +141,34 @@ export class RepoPickerModal extends Modal {
     );
   }
 
+  private async loadRepos(): Promise<void> {
+    try {
+      this.items = toRepoItems(await listRepos(this.opts.token));
+      this.loadError = null;
+    } catch (err) {
+      this.loadError = `Could not load repositories: ${
+        err instanceof Error ? err.message : String(err)
+      }`;
+    } finally {
+      this.loading = false;
+      this.renderList();
+    }
+  }
+
   private renderList(): void {
     if (!this.listEl) return;
     this.listEl.empty();
-    const items = filterRepoItems(this.items, this.query);
 
+    if (this.loadError) {
+      this.listEl.setText(this.loadError);
+      return;
+    }
+    if (this.loading && this.items.length === 0) {
+      this.listEl.setText("Loading repositories…");
+      return;
+    }
+
+    const items = filterRepoItems(this.items, this.query);
     if (items.length === 0) {
       this.listEl.createEl("p", {
         cls: "setting-item-description",

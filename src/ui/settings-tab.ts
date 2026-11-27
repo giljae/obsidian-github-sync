@@ -2,6 +2,7 @@ import { App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
 import type GithubRepoSyncPlugin from "../main";
 import { configExcludePatterns } from "../util/exclude";
 import { DeviceFlowModal } from "./device-flow-modal";
+import { repositoryRow } from "./repo-row";
 
 /**
  * Settings are declared with Obsidian's declarative settings API so they show up
@@ -19,22 +20,19 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
   getSettingDefinitions(): SettingDefinitionItem[] {
     const s = this.plugin.settings;
     const connected = Boolean(s.githubToken && s.githubUsername);
+    const repoRow = repositoryRow(s);
 
     const account: SettingDefinitionItem[] = connected
       ? [
           { name: "Connected account", desc: `Signed in as @${s.githubUsername}` },
           {
             name: "Repository",
-            desc: s.repoName
-              ? `github.com/${s.repoOwner}/${s.repoName} (branch: ${s.branch})`
-              : "No repository selected yet.",
-          },
-          {
-            name: "Change repository",
-            desc: "Pick a different repository for this vault.",
+            desc: repoRow.description,
             render: (setting) => {
               setting.addButton((button) =>
-                button.setButtonText("Change repository").onClick(() => this.plugin.openRepoPicker())
+                button
+                  .setButtonText(repoRow.buttonLabel)
+                  .onClick(() => this.plugin.openRepoPicker())
               );
             },
           },
@@ -44,7 +42,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
             render: (setting) => {
               setting.addButton((button) =>
                 button.setButtonText("Disconnect").setDestructive().onClick(() => {
-                  void this.plugin.disconnect().then(() => this.update());
+                  void this.plugin.disconnect();
                 })
               );
             },

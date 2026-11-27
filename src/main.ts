@@ -11,6 +11,7 @@ import {
 import { StatusBarItem } from "./ui/status-bar";
 import { GithubRepoSyncSettingsTab } from "./ui/settings-tab";
 import { RepoPickerModal, type RepoChoice } from "./ui/repo-picker-modal";
+import { selectionForCreate, selectionForExisting, type RepoSelection } from "./util/repo-choice";
 import { ConflictModal } from "./ui/conflict-modal";
 import { GitSync } from "./sync/git-sync";
 import { SyncQueue } from "./sync/queue";
@@ -37,6 +38,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
   private ribbonEl!: HTMLElement;
   private gitSync: GitSync | null = null;
   private syncQueue: SyncQueue | null = null;
+  private settingsTab: GithubRepoSyncSettingsTab | null = null;
   private warnedUnsafe = new Set<string>();
 
   async onload(): Promise<void> {
@@ -50,7 +52,8 @@ export default class GithubRepoSyncPlugin extends Plugin {
     );
     this.ribbonEl.addClass("github-repo-sync-ribbon");
 
-    this.addSettingTab(new GithubRepoSyncSettingsTab(this.app, this));
+    this.settingsTab = new GithubRepoSyncSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
     this.addCommand({
       id: "sync-now",
       name: "Sync vault now",
@@ -151,6 +154,11 @@ export default class GithubRepoSyncPlugin extends Plugin {
     }).open();
   }
 
+  /** Re-render the settings tab after connection or repository state changes. */
+  refreshSettingsTab(): void {
+    this.settingsTab?.update();
+  }
+
   async applyRepoChoice(choice: RepoChoice): Promise<void> {
     const token = this.settings.githubToken;
     const username = this.settings.githubUsername;
@@ -159,24 +167,40 @@ export default class GithubRepoSyncPlugin extends Plugin {
       return;
     }
 
+    const previous: RepoSelection = {
+      repoOwner: this.settings.repoOwner,
+      repoName: this.settings.repoName,
+      branch: this.settings.branch,
+    };
+
     try {
+      let selection: RepoSelection;
       if (choice.kind === "create") {
         await createRepo(token, choice.name, choice.description);
-        this.settings.repoOwner = username;
-        this.settings.repoName = choice.name;
-        this.settings.branch = "main";
+        selection = selectionForCreate(username, choice.name);
       } else {
         const repo = await getRepo(token, choice.owner, choice.name);
-        this.settings.repoOwner = choice.owner;
-        this.settings.repoName = choice.name;
-        this.settings.branch = repo?.default_branch || choice.branch || "main";
+        selection = selectionForExisting(
+          choice.owner,
+          choice.name,
+          repo?.default_branch,
+          choice.branch
+        );
       }
-      await this.saveSettings();
-      await this.initializeRepo();
+      Object.assign(this.settings, selection);
+
+      if (await this.initializeRepo()) {
+        await this.saveSettings();
+      } else {
+        Object.assign(this.settings, previous);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      Object.assign(this.settings, previous);
       this.setStatus("error", message);
       new Notice(`Could not set up the repository: ${message}`);
+    } finally {
+      this.refreshSettingsTab();
     }
   }
 
@@ -195,8 +219,8 @@ export default class GithubRepoSyncPlugin extends Plugin {
   }
 
   /** §10.1–10.2: reconcile the vault and the chosen repo without overwriting. */
-  private async initializeRepo(): Promise<void> {
-    if (!this.isConnected()) return;
+  private async initializeRepo(): Promise<boolean> {
+    if (!this.isConnected()) return false;
 
     this.setStatus("connecting");
     const sync = this.makeGitSync();
@@ -216,7 +240,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
       new Notice(
         "This repository already has content and this vault is not empty. Open an empty vault to clone it, or choose an empty repository. Nothing was changed."
       );
-      return;
+      return false;
     }
 
     if (action === "init-push") {
@@ -228,9 +252,9 @@ export default class GithubRepoSyncPlugin extends Plugin {
       new Notice(`Cloned ${this.settings.repoOwner}/${this.settings.repoName}.`);
     }
 
-    await this.saveSettings();
     await this.bootSyncEngine();
     this.setStatus("idle");
+    return true;
   }
 
   async disconnect(): Promise<void> {
@@ -245,6 +269,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
     this.settings.branch = "main";
     await this.saveSettings();
     this.setStatus("idle");
+    this.refreshSettingsTab();
     new Notice("Disconnected from GitHub.");
   }
 

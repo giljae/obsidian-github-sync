@@ -59,6 +59,15 @@
 }
 
 /* Repo picker */
+.github-repo-sync-picker-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.github-repo-sync-picker-tab.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
 .github-repo-sync-repo-list {
   max-height: 40vh;
   overflow: auto;
