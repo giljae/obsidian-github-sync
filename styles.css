@@ -1,1 +1,27 @@
-/* GitHub Repo Sync — plugin styles. Filled in as UI lands. */
+/* GitHub Repo Sync — plugin styles. */
+
+.github-repo-sync-status {
+  cursor: pointer;
+}
+.github-repo-sync-status.is-error {
+  color: var(--text-error);
+}
+.github-repo-sync-status.is-conflict {
+  color: var(--text-warning);
+}
+
+.github-repo-sync-ribbon.is-syncing svg {
+  animation: github-repo-sync-spin 1s linear infinite;
+}
+.github-repo-sync-ribbon.is-error {
+  color: var(--text-error);
+}
+.github-repo-sync-ribbon.is-conflict {
+  color: var(--text-warning);
+}
+
+@keyframes github-repo-sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
