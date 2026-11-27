@@ -1,8 +1,4 @@
-// Replaced at build time by esbuild `define` (see esbuild.config.mjs) and by
-// vitest `define` (see vitest.config.ts).
-declare const __CLIENT_ID__: string;
-
-export const CLIENT_ID: string = __CLIENT_ID__;
+export { CLIENT_ID } from "./client-id";
 
 export const PLUGIN_ID = "github-repo-sync";
 export const PLUGIN_NAME = "GitHub Repo Sync";

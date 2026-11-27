@@ -15,16 +15,16 @@ export interface SyncQueueOptions {
  */
 export class SyncQueue {
   private pending = new Set<string>();
-  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private periodicTimer: ReturnType<typeof setInterval> | null = null;
+  private debounceTimer: number | null = null;
+  private periodicTimer: number | null = null;
   private tail: Promise<void> = Promise.resolve();
 
   constructor(private sync: SyncFn, private opts: SyncQueueOptions) {}
 
   enqueue(path: string): void {
     this.pending.add(path);
-    if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.debounceTimer = setTimeout(() => void this.run(), this.opts.debounceMs);
+    if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
+    this.debounceTimer = window.setTimeout(() => void this.run(), this.opts.debounceMs);
   }
 
   /** Run now, skipping the debounce wait. */
@@ -40,21 +40,21 @@ export class SyncQueue {
   startPeriodic(intervalMs: number): void {
     this.clearPeriodic();
     if (intervalMs > 0) {
-      this.periodicTimer = setInterval(() => void this.flushNow(), intervalMs);
+      this.periodicTimer = window.setInterval(() => void this.flushNow(), intervalMs);
     }
   }
 
   stop(): void {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
+    if (this.debounceTimer !== null) {
+      window.clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
     this.clearPeriodic();
   }
 
   private clearPeriodic(): void {
-    if (this.periodicTimer) {
-      clearInterval(this.periodicTimer);
+    if (this.periodicTimer !== null) {
+      window.clearInterval(this.periodicTimer);
       this.periodicTimer = null;
     }
   }

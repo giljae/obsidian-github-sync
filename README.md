@@ -374,18 +374,20 @@ Device Flow needs a **Client ID** baked into the build. This is done **once**.
 
    | Field | Value |
    |---|---|
-   | Application name | `GitHub Repo Sync` |
+   | Application name | `Repo Sync for Obsidian` (must not start with "GitHub" or "Gist") |
    | Homepage URL | your repository URL |
-   | Authorization callback URL | `https://obsidian.md` *(placeholder — Device Flow does not use it)* |
+   | Redirect URI | `https://obsidian.md` *(placeholder — Device Flow does not use it)* |
+   | Enable Device Flow | **tick this** |
+   | Expire user access tokens | leave unchecked |
 
 3. Register, then copy the **Client ID** (`Ov23li…`).
-4. Copy `.env.example` to `.env` and set it:
+4. Put it in `src/client-id.ts`:
 
-   ```
-   CLIENT_ID=Ov23liYOUR_ACTUAL_ID
+   ```ts
+   export const CLIENT_ID = "Ov23liYOUR_ACTUAL_ID";
    ```
 
-   The build reads `CLIENT_ID` from the environment (or `.env`) and injects it into `main.js`.
+   The build inlines this value into `main.js`.
 
 > Do **not** generate a client secret — Device Flow does not need one, and secrets must never be embedded in a plugin.
 

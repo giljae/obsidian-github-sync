@@ -24,7 +24,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
         .addButton((button) =>
           button
             .setButtonText("Disconnect")
-            .setWarning()
+            .setDestructive()
             .onClick(async () => {
               await this.plugin.disconnect();
               this.display();
@@ -76,7 +76,6 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
         slider
           .setLimits(1000, 10000, 500)
           .setValue(settings.syncIntervalMs)
-          .setDynamicTooltip()
           .onChange(async (value) => {
             settings.syncIntervalMs = value;
             await this.plugin.saveSettings();
@@ -90,7 +89,6 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
         slider
           .setLimits(0, 60, 1)
           .setValue(settings.syncIntervalMinutes)
-          .setDynamicTooltip()
           .onChange(async (value) => {
             settings.syncIntervalMinutes = value;
             await this.plugin.saveSettings();

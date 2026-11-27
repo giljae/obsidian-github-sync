@@ -139,15 +139,17 @@ export class RepoPickerModal extends Modal {
         cls: "setting-item-description",
         text: `default branch: ${item.defaultBranch}`,
       });
-      row.addEventListener("click", async () => {
-        await this.opts.onChoose({
-          kind: "existing",
-          owner: item.owner,
-          name: item.name,
-          branch: item.defaultBranch,
-        });
-        this.close();
-      });
+      row.addEventListener("click", () => void this.choose(item));
     }
+  }
+
+  private async choose(item: RepoItem): Promise<void> {
+    await this.opts.onChoose({
+      kind: "existing",
+      owner: item.owner,
+      name: item.name,
+      branch: item.defaultBranch,
+    });
+    this.close();
   }
 }

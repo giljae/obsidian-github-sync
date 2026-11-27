@@ -8,12 +8,9 @@ export default defineConfig({
       obsidian: resolve(__dirname, "tests/mocks/obsidian.ts"),
     },
   },
-  // __CLIENT_ID__ is injected by esbuild at build time; vitest needs its own.
-  define: {
-    __CLIENT_ID__: JSON.stringify("test-client-id"),
-  },
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
+    setupFiles: ["tests/setup.ts"],
   },
 });

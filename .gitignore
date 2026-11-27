@@ -3,3 +3,6 @@ main.js
 .env
 *.log
 .superpowers/
+
+# Obsidian plugin data written through the dev symlink (contains the token)
+/data.json

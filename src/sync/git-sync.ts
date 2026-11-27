@@ -53,7 +53,7 @@ export class GitSync {
 
   constructor(opts: GitSyncOptions) {
     this.dir = opts.vaultPath;
-    this.fs = opts.fs ?? (createFsAdapter(opts.adapter, opts.vaultPath) as FsLike);
+    this.fs = opts.fs ?? createFsAdapter(opts.adapter, opts.vaultPath);
     this.http = opts.http ?? createRequestUrlClient();
     this.token = opts.token;
     this.username = opts.username;

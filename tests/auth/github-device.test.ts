@@ -5,6 +5,7 @@ import {
   type RequestUrlParam,
 } from "../mocks/obsidian";
 import { requestDeviceCode, pollForToken } from "../../src/auth/github-device";
+import { CLIENT_ID } from "../../src/constants";
 
 function res(status: number, json: unknown) {
   return { status, headers: {}, arrayBuffer: new ArrayBuffer(0), text: "", json };
@@ -33,7 +34,7 @@ it("requestDeviceCode posts client_id and scope=repo", async () => {
   expect(calls[0].url).toBe("https://github.com/login/device/code");
   expect(calls[0].method).toBe("POST");
   const body = JSON.parse(calls[0].body as string);
-  expect(body).toMatchObject({ client_id: "test-client-id", scope: "repo" });
+  expect(body).toMatchObject({ client_id: CLIENT_ID, scope: "repo" });
 });
 
 it("pollForToken handles pending then slow_down then success", async () => {
@@ -51,7 +52,7 @@ it("pollForToken handles pending then slow_down then success", async () => {
   expect(delays).toEqual([5000, 5000, 10000]);
   const body = JSON.parse(calls[0].body as string);
   expect(body).toMatchObject({
-    client_id: "test-client-id",
+    client_id: CLIENT_ID,
     device_code: "dev",
     grant_type: "urn:ietf:params:oauth:grant-type:device_code",
   });
