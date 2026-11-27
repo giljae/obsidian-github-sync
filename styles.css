@@ -99,3 +99,8 @@
   text-align: center;
   margin: 8px 0;
 }
+
+.github-repo-sync-conflict-label {
+  font-weight: var(--font-semibold);
+  margin-bottom: 4px;
+}

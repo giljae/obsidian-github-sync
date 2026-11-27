@@ -16,9 +16,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
     containerEl.empty();
     const settings = this.plugin.settings;
 
-    // ── Account ──────────────────────────────────────────────────────────────
-    new Setting(containerEl).setName("GitHub account").setHeading();
-
+    // ── Account (general section: no heading, per Obsidian UI guidelines) ──────
     if (settings.githubToken && settings.githubUsername) {
       new Setting(containerEl)
         .setName("Connected account")
@@ -143,7 +141,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
       .setName("Sync now")
       .setDesc("Push local changes and pull remote changes immediately.")
       .addButton((button) =>
-        button.setButtonText("Sync Now").onClick(() => void this.plugin.triggerManualSync())
+        button.setButtonText("Sync now").onClick(() => void this.plugin.triggerManualSync())
       );
 
     if (settings.lastSyncTime > 0) {

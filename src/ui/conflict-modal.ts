@@ -1,4 +1,4 @@
-import { App, Modal } from "obsidian";
+import { App, Modal, Setting } from "obsidian";
 import type { ConflictFile } from "../types";
 import { diffLines } from "../util/conflict-diff";
 
@@ -34,9 +34,9 @@ export class ConflictModal extends Modal {
 
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h2", {
-      text: `Sync Conflict (${this.index + 1} / ${this.conflicts.length})`,
-    });
+    new Setting(contentEl)
+      .setName(`Sync conflict (${this.index + 1} / ${this.conflicts.length})`)
+      .setHeading();
     contentEl.createEl("p", { text: `File: ${conflict.path}` });
 
     const changed = diffLines(conflict.ours, conflict.theirs).filter(
@@ -55,22 +55,22 @@ export class ConflictModal extends Modal {
 
     const columns = contentEl.createDiv({ cls: "github-repo-sync-conflict-columns" });
     const mine = columns.createDiv({ cls: "github-repo-sync-conflict-column" });
-    mine.createEl("h4", { text: "Your version" });
+    mine.createDiv({ cls: "github-repo-sync-conflict-label", text: "Your version" });
     mine.createEl("pre", { text: conflict.ours });
 
     const theirs = columns.createDiv({ cls: "github-repo-sync-conflict-column" });
-    theirs.createEl("h4", { text: "Remote version" });
+    theirs.createDiv({ cls: "github-repo-sync-conflict-label", text: "Remote version" });
     theirs.createEl("pre", { text: conflict.theirs });
 
     const buttons = contentEl.createDiv({ cls: "github-repo-sync-conflict-buttons" });
     buttons
-      .createEl("button", { text: "Keep Mine", cls: "mod-cta" })
+      .createEl("button", { text: "Keep mine", cls: "mod-cta" })
       .addEventListener("click", () => void this.choose(conflict.ours));
     buttons
-      .createEl("button", { text: "Keep Theirs" })
+      .createEl("button", { text: "Keep theirs" })
       .addEventListener("click", () => void this.choose(conflict.theirs));
     buttons
-      .createEl("button", { text: "Open in Editor" })
+      .createEl("button", { text: "Open in editor" })
       .addEventListener("click", () => {
         this.close();
         void this.app.workspace.openLinkText(conflict.path, "", false);

@@ -29,7 +29,7 @@ export class RepoPickerModal extends Modal {
   async onOpen(): Promise<void> {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h2", { text: "Select a repository" });
+    new Setting(contentEl).setName("Select a repository").setHeading();
     contentEl.createEl("p", {
       cls: "setting-item-description",
       text: "Choose a private repository for this vault, or create a new one. Notes live in their own repo — never the plugin's own source repo.",
@@ -37,7 +37,7 @@ export class RepoPickerModal extends Modal {
 
     this.renderCreateForm(contentEl);
 
-    contentEl.createEl("h3", { text: "Existing repositories" });
+    new Setting(contentEl).setName("Existing repositories").setHeading();
     new Setting(contentEl).setName("Search").addText((text) =>
       text.setPlaceholder("Filter repositories…").onChange((value) => {
         this.query = value;
