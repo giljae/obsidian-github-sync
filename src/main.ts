@@ -36,7 +36,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
   private ribbonEl!: HTMLElement;
   private gitSync: GitSync | null = null;
   private syncQueue: SyncQueue | null = null;
-  private warnedUnsafe = false;
+  private warnedUnsafe = new Set<string>();
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -327,10 +327,10 @@ export default class GithubRepoSyncPlugin extends Plugin {
   }
 
   private async pullOnOpen(): Promise<void> {
-    if (!this.gitSync) return;
+    if (!this.gitSync || !this.syncQueue) return;
     this.setStatus("pulling");
     try {
-      const conflicts = await this.gitSync.pull();
+      const conflicts = await this.syncQueue.runExclusive(() => this.gitSync!.pull());
       if (conflicts.length > 0) {
         this.setStatus("conflict");
         this.showConflictModal(conflicts);
@@ -355,12 +355,15 @@ export default class GithubRepoSyncPlugin extends Plugin {
   }
 
   private notifyUnsafe(unsafe: UnsafePath[]): void {
-    const names = unsafe
+    const fresh = unsafe.filter((u) => !this.warnedUnsafe.has(u.path));
+    if (fresh.length === 0) return;
+    for (const u of fresh) this.warnedUnsafe.add(u.path);
+    const names = fresh
       .map((u) => u.path)
       .slice(0, 5)
       .join(", ");
     new Notice(
-      `Skipped ${unsafe.length} path(s) that cannot sync across platforms: ${names}`
+      `Skipped ${fresh.length} path(s) that cannot sync across platforms: ${names}`
     );
   }
 }

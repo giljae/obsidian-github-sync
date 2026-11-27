@@ -9,16 +9,15 @@ export interface SyncQueueOptions {
 }
 
 /**
- * Serialises syncs. Changed paths are coalesced and debounced; only one sync
- * runs at a time, and a sync requested while one is running schedules exactly
- * one follow-up. A periodic timer provides full (path-less) syncs.
+ * Serialises every git operation. Changed paths are coalesced and debounced;
+ * runs are chained so only one happens at a time, and `runExclusive` lets other
+ * operations (a pull on focus/open) share the same lock instead of racing a sync.
  */
 export class SyncQueue {
   private pending = new Set<string>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
-  private running = false;
-  private followUp = false;
+  private tail: Promise<void> = Promise.resolve();
 
   constructor(private sync: SyncFn, private opts: SyncQueueOptions) {}
 
@@ -29,12 +28,13 @@ export class SyncQueue {
   }
 
   /** Run now, skipping the debounce wait. */
-  async flushNow(): Promise<void> {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    await this.run();
+  flushNow(): Promise<void> {
+    return this.run();
+  }
+
+  /** Run `task` after any queued or in-flight run, sharing the same lock. */
+  runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    return this.chain(task);
   }
 
   startPeriodic(intervalMs: number): void {
@@ -59,17 +59,29 @@ export class SyncQueue {
     }
   }
 
-  private async run(): Promise<void> {
-    if (this.running) {
-      this.followUp = true;
-      return;
-    }
-    this.running = true;
-    try {
-      const changed = [...this.pending];
-      this.pending.clear();
+  private chain<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.tail.then(task, task);
+    this.tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
 
-      this.opts.onStatus("pulling");
+  private run(): Promise<void> {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    return this.chain(() => this.runBody());
+  }
+
+  private async runBody(): Promise<void> {
+    const changed = [...this.pending];
+    this.pending.clear();
+
+    this.opts.onStatus("pulling");
+    try {
       const result = await this.sync(changed);
       if (result.conflictFiles.length > 0) {
         this.opts.onStatus("conflict");
@@ -80,12 +92,6 @@ export class SyncQueue {
       }
     } catch (err) {
       this.opts.onStatus("error", err instanceof Error ? err.message : String(err));
-    } finally {
-      this.running = false;
-      if (this.followUp) {
-        this.followUp = false;
-        await this.run();
-      }
     }
   }
 }

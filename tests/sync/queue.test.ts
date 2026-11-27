@@ -102,3 +102,33 @@ it("startPeriodic fires full syncs and stop cancels them", async () => {
   await wait(45);
   expect(calls.length).toBe(after);
 });
+
+it("runExclusive waits for an in-flight sync", async () => {
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const order: string[] = [];
+
+  const queue = new SyncQueue(
+    async () => {
+      order.push("sync-start");
+      await first;
+      order.push("sync-end");
+      return ok;
+    },
+    { debounceMs: 5, onStatus: () => {} }
+  );
+
+  queue.enqueue("a.md");
+  await wait(15);
+
+  const exclusive = queue.runExclusive(async () => {
+    order.push("exclusive");
+  });
+  await wait(15);
+  releaseFirst();
+  await exclusive;
+
+  expect(order).toEqual(["sync-start", "sync-end", "exclusive"]);
+});
