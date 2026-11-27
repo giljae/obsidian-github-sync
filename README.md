@@ -14,6 +14,8 @@ You decide exactly which repository this vault talks to, so you can reuse one
 you already have, keep different vaults in different repositories, and even
 sync several vaults from the same GitHub account.
 
+![GitHub Repo Sync settings](./docs/screenshots/settings.png)
+
 ---
 
 ## Why it's free and private
@@ -106,6 +108,8 @@ Do this on **every device**, with the **same GitHub account**.
 After connecting, click **Select repository** (or **Change repository** later).
 The picker lists every repository you can push to — your own, ones you
 collaborate on, and your organisations' — with a search box.
+
+![The repository picker](./docs/screenshots/repo-picker.png)
 
 Pick any repository to use it, or use **Create new repository**:
 
@@ -250,6 +254,8 @@ your repository with:
 ---
 
 ## Settings reference
+
+![Sync and exclusion settings](./docs/screenshots/sync-options.png)
 
 | Setting | Default | What it does |
 |---|---|---|
