@@ -15,6 +15,7 @@ import { ConflictModal } from "./ui/conflict-modal";
 import { GitSync } from "./sync/git-sync";
 import { SyncQueue } from "./sync/queue";
 import { createRepo, getRepo } from "./github/api";
+import { PLUGIN_ID } from "./constants";
 import { decideReconcileAction } from "./util/reconcile";
 import { defaultExcludePatterns, isExcluded } from "./util/exclude";
 import type { UnsafePath } from "./util/path-safety";
@@ -63,7 +64,9 @@ export default class GithubRepoSyncPlugin extends Plugin {
       await this.bootSyncEngine();
     }
 
-    this.app.workspace.onLayoutReady(() => void this.pullOnOpen());
+    this.app.workspace.onLayoutReady(() => {
+      if (this.settings.syncOnStartup) void this.runFullSync();
+    });
     this.setStatus("idle");
   }
 
@@ -77,7 +80,13 @@ export default class GithubRepoSyncPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const saved = ((await this.loadData()) ?? {}) as Partial<PluginSettings>;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
-    if (!Array.isArray(this.settings.excludePatterns)) this.settings.excludePatterns = [];
+    if (!Array.isArray(this.settings.excludePatterns) || this.settings.excludePatterns.length === 0) {
+      // Seed the editable list with the defaults so the setting is not shown empty.
+      this.settings.excludePatterns = defaultExcludePatterns(
+        this.app.vault.configDir,
+        this.settings.includeConfigDir
+      );
+    }
   }
 
   async saveSettings(): Promise<void> {
@@ -86,8 +95,9 @@ export default class GithubRepoSyncPlugin extends Plugin {
 
   private excludePatterns(): string[] {
     return [
-      ...defaultExcludePatterns(this.app.vault.configDir, this.settings.includeConfigDir),
       ...this.settings.excludePatterns,
+      // The plugin's own settings file holds the token — never sync it.
+      `${this.app.vault.configDir}/plugins/${PLUGIN_ID}/data.json`,
     ];
   }
 
@@ -303,7 +313,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
 
   private registerFocusSync(): void {
     const maybePull = () => {
-      if (this.settings.syncOnFocus) void this.pullOnOpen();
+      if (this.settings.syncOnFocus) void this.pullRemoteChanges();
     };
     this.registerDomEvent(window, "focus", maybePull);
     this.registerDomEvent(document, "visibilitychange", () => {
@@ -317,16 +327,23 @@ export default class GithubRepoSyncPlugin extends Plugin {
     this.syncQueue.enqueue(path);
   }
 
+  /** Enqueue every syncable file and run one full sync. */
+  private async runFullSync(): Promise<void> {
+    if (!this.syncQueue) return;
+    for (const path of this.syncableFiles()) this.syncQueue.enqueue(path);
+    await this.syncQueue.flushNow();
+  }
+
   async triggerManualSync(): Promise<void> {
     if (!this.syncQueue || !this.gitSync) {
       new Notice("GitHub Repo Sync: not connected. Open settings to set it up.");
       return;
     }
-    for (const path of this.syncableFiles()) this.syncQueue.enqueue(path);
-    await this.syncQueue.flushNow();
+    await this.runFullSync();
   }
 
-  private async pullOnOpen(): Promise<void> {
+  /** Pull-only, used when the window or app regains focus. */
+  private async pullRemoteChanges(): Promise<void> {
     if (!this.gitSync || !this.syncQueue) return;
     this.setStatus("pulling");
     try {

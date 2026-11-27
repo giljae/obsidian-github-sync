@@ -30,25 +30,19 @@ const OS_JUNK = [
 ];
 
 /**
- * Default exclusions.
- *
- * `includeConfig` false → the whole config dir is excluded (device-specific).
- * `includeConfig` true  → config syncs, but volatile files are still dropped.
- * `.git` and OS junk are always excluded.
+ * Config-folder patterns. `includeConfig` false keeps the whole config folder
+ * out of sync; true syncs it but drops the device-specific, volatile files.
+ */
+export function configExcludePatterns(configDir: string, includeConfig: boolean): string[] {
+  return includeConfig
+    ? [`${configDir}/workspace`, `${configDir}/workspace.json`, `${configDir}/plugins/*/data.json`]
+    : [configDir, `${configDir}/*`];
+}
+
+/**
+ * The default editable exclusion list: config-folder handling plus `.git` and
+ * OS junk. Shown in, and safe to edit from, the settings screen.
  */
 export function defaultExcludePatterns(configDir: string, includeConfig: boolean): string[] {
-  const patterns: string[] = [];
-
-  if (includeConfig) {
-    patterns.push(
-      `${configDir}/workspace`,
-      `${configDir}/workspace.json`,
-      `${configDir}/plugins/*/data.json`
-    );
-  } else {
-    patterns.push(configDir, `${configDir}/*`);
-  }
-
-  patterns.push(".git", ".git/*", ...OS_JUNK);
-  return patterns;
+  return [...configExcludePatterns(configDir, includeConfig), ".git", ".git/*", ...OS_JUNK];
 }

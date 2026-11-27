@@ -196,7 +196,7 @@ Click it to sync now. You can also use the command palette: **GitHub Repo Sync: 
 | Event | What happens |
 |---|---|
 | You save or edit a file | Changes are committed and pushed after a short debounce (default 3 s) |
-| You open Obsidian | The latest changes are pulled |
+| You open Obsidian | A full sync runs (unless **Sync on startup** is off) |
 | The window or app regains focus | Changes are pulled (so other devices' edits arrive quickly) |
 | A background timer fires | A full sync runs every 5 minutes by default |
 | You close Obsidian | Any pending changes are flushed |
@@ -274,16 +274,18 @@ your repository with:
 | Setting | Default | What it does |
 |---|---|---|
 | **Auto-sync on change** | On | Sync shortly after you edit a file |
+| **Sync on startup** | On | Run a full sync when Obsidian opens |
 | **Sync debounce (ms)** | 3000 | How long to wait after your last edit before syncing |
 | **Periodic sync (minutes)** | 5 | Run a full sync on a timer. `0` turns it off |
 | **Sync on focus** | On | Pull remote changes when the window or app regains focus |
-| **Excluded patterns** | *(empty)* | One pattern per line; matching paths are never synced (`Private/*`) |
+| **Excluded patterns** | Built-in defaults | One pattern per line; matching paths are never synced (`Private/*`). Prefilled with the defaults above and freely editable |
 | **Include Obsidian config** | Off | Also sync the Obsidian config folder (device-specific) |
 
 Patterns are simple globs where `*` matches any characters (including `/`). The
-following are always excluded, whether or not you list them: the Git directory,
-your configured config folder (unless you turn on "Include Obsidian config"), and
-the OS housekeeping files above.
+field starts with the built-in defaults — the Git directory, the Obsidian config
+folder (unless you turn on "Include Obsidian config"), and the OS housekeeping
+files above — and you can edit them freely. The plugin's own settings file,
+which holds your access token, is **always** excluded and cannot be synced.
 
 ---
 

@@ -8,6 +8,7 @@ export interface PluginSettings {
   syncIntervalMs: number;
   syncIntervalMinutes: number;
   syncOnFocus: boolean;
+  syncOnStartup: boolean;
   excludePatterns: string[];
   includeConfigDir: boolean;
   lastSyncTime: number;
@@ -23,6 +24,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   syncIntervalMs: 3000,
   syncIntervalMinutes: 5,
   syncOnFocus: true,
+  syncOnStartup: true,
   excludePatterns: [],
   includeConfigDir: false,
   lastSyncTime: 0,

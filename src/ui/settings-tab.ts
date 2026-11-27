@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
 import type GithubRepoSyncPlugin from "../main";
+import { configExcludePatterns } from "../util/exclude";
 import { DeviceFlowModal } from "./device-flow-modal";
 
 /**
@@ -56,6 +57,11 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
             control: { type: "toggle", key: "autoSync" },
           },
           {
+            name: "Sync on startup",
+            desc: "Run a full sync when Obsidian opens.",
+            control: { type: "toggle", key: "syncOnStartup" },
+          },
+          {
             name: "Sync debounce (ms)",
             desc: "Wait this long after the last edit before syncing.",
             control: { type: "slider", key: "syncIntervalMs", min: 1000, max: 10000, step: 500 },
@@ -109,17 +115,34 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    const settings = this.plugin.settings as unknown as Record<string, unknown>;
+    const mutable = this.plugin.settings as unknown as Record<string, unknown>;
+
     if (key === "excludePatterns") {
-      settings[key] = String(value)
+      mutable[key] = String(value)
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean);
+    } else if (key === "includeConfigDir") {
+      const wasIncluding = this.plugin.settings.includeConfigDir;
+      const nowIncluding = Boolean(value);
+      mutable[key] = nowIncluding;
+      if (wasIncluding !== nowIncluding) {
+        // Swap the config-folder patterns in the editable list.
+        const configDir = this.app.vault.configDir;
+        const previous = new Set(configExcludePatterns(configDir, wasIncluding));
+        const kept = this.plugin.settings.excludePatterns.filter((p) => !previous.has(p));
+        this.plugin.settings.excludePatterns = [
+          ...configExcludePatterns(configDir, nowIncluding),
+          ...kept,
+        ];
+      }
     } else {
-      settings[key] = value;
+      mutable[key] = value;
     }
+
     await this.plugin.saveSettings();
     if (key === "syncIntervalMinutes") this.plugin.restartPeriodicSync();
+    if (key === "includeConfigDir") this.update();
   }
 
   private connect(): void {
