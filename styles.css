@@ -57,3 +57,30 @@
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* Repo picker */
+.github-repo-sync-repo-list {
+  max-height: 40vh;
+  overflow: auto;
+  margin-top: 8px;
+}
+.github-repo-sync-repo-row {
+  padding: 8px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+.github-repo-sync-repo-row:hover {
+  background: var(--background-modifier-hover);
+}
+.github-repo-sync-repo-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: var(--font-semibold);
+}
+.github-repo-sync-repo-badge {
+  font-size: var(--font-smallest);
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-border);
+}
