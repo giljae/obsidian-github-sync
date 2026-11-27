@@ -63,14 +63,22 @@ To use the same notes on another device, install the plugin there and pick the
 
 ## Installation
 
-### Option A — BRAT (install from the GitHub repo)
+### Option A — Community plugins (recommended)
 
-1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin from Community Plugins.
+1. In Obsidian, open **Settings → Community plugins** and turn off Restricted Mode if prompted.
+2. Click **Browse** and search for **GitHub Repo Sync**.
+3. Click **Install**, then **Enable**.
+
+### Option B — BRAT (install from this GitHub repo)
+
+Use this to install straight from the repository — for example, to try a new release before it reaches Community plugins.
+
+1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin from Community plugins.
 2. Open BRAT settings → **Add Beta Plugin**.
 3. Paste this repository's URL.
 4. Enable **GitHub Repo Sync** under **Settings → Community plugins**.
 
-### Option B — Manual install
+### Option C — Manual install
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the latest release.
 2. Create the folder `.obsidian/plugins/github-repo-sync/` inside your vault.
