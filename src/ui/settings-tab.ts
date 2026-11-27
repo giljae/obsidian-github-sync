@@ -29,11 +29,24 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
               ? `github.com/${s.repoOwner}/${s.repoName} (branch: ${s.branch})`
               : "No repository selected yet.",
           },
-          { name: "Change repository", action: () => this.plugin.openRepoPicker() },
+          {
+            name: "Change repository",
+            desc: "Pick a different repository for this vault.",
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText("Change repository").onClick(() => this.plugin.openRepoPicker())
+              );
+            },
+          },
           {
             name: "Disconnect",
-            action: () => {
-              void this.plugin.disconnect().then(() => this.update());
+            desc: "Sign out and stop syncing on this device.",
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText("Disconnect").setDestructive().onClick(() => {
+                  void this.plugin.disconnect().then(() => this.update());
+                })
+              );
             },
           },
         ]
@@ -41,7 +54,11 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
           {
             name: "Connect GitHub",
             desc: "Authorize access to your private repos. Opens a browser window.",
-            action: () => this.connect(),
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText("Connect GitHub").setCta().onClick(() => this.connect())
+              );
+            },
           },
         ];
 
@@ -101,7 +118,11 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
           {
             name: "Sync now",
             desc: "Push local changes and pull remote changes immediately.",
-            action: () => void this.plugin.triggerManualSync(),
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText("Sync now").onClick(() => void this.plugin.triggerManualSync())
+              );
+            },
           },
         ],
       },
