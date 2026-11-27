@@ -1,15 +1,42 @@
 // MUST stay first: installs the global Buffer on mobile before anything else loads.
 import "./buffer-shim";
-import { Notice, Plugin } from "obsidian";
+import {
+  FileSystemAdapter,
+  Notice,
+  Plugin,
+  TAbstractFile,
+  TFile,
+  TFolder,
+} from "obsidian";
 import { StatusBarItem } from "./ui/status-bar";
 import { GithubRepoSyncSettingsTab } from "./ui/settings-tab";
 import { RepoPickerModal, type RepoChoice } from "./ui/repo-picker-modal";
-import { DEFAULT_SETTINGS, type PluginSettings, type SyncStatus } from "./types";
+import { ConflictModal } from "./ui/conflict-modal";
+import { GitSync } from "./sync/git-sync";
+import { SyncQueue } from "./sync/queue";
+import { createRepo, getRepo } from "./github/api";
+import { decideReconcileAction } from "./util/reconcile";
+import { defaultExcludePatterns, isExcluded } from "./util/exclude";
+import type { UnsafePath } from "./util/path-safety";
+import {
+  DEFAULT_SETTINGS,
+  type ConflictFile,
+  type PluginSettings,
+  type SyncStatus,
+} from "./types";
+
+/** Pure helper: keep only paths that are not excluded. */
+export function collectSyncableFiles(files: string[], patterns: string[]): string[] {
+  return files.filter((path) => !isExcluded(path, patterns));
+}
 
 export default class GithubRepoSyncPlugin extends Plugin {
   settings!: PluginSettings;
   private statusBar!: StatusBarItem;
   private ribbonEl!: HTMLElement;
+  private gitSync: GitSync | null = null;
+  private syncQueue: SyncQueue | null = null;
+  private warnedUnsafe = false;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -29,17 +56,60 @@ export default class GithubRepoSyncPlugin extends Plugin {
       callback: () => void this.triggerManualSync(),
     });
 
+    this.registerVaultEvents();
+    this.registerFocusSync();
+
+    if (this.isConnected()) {
+      await this.bootSyncEngine();
+    }
+
+    this.app.workspace.onLayoutReady(() => void this.pullOnOpen());
     this.setStatus("idle");
   }
+
+  onunload(): void {
+    this.syncQueue?.stop();
+    void this.syncQueue?.flushNow();
+  }
+
+  // ── Settings ────────────────────────────────────────────────────────────────
 
   async loadSettings(): Promise<void> {
     const saved = ((await this.loadData()) ?? {}) as Partial<PluginSettings>;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    if (!Array.isArray(this.settings.excludePatterns)) this.settings.excludePatterns = [];
   }
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
   }
+
+  private excludePatterns(): string[] {
+    return [
+      ...defaultExcludePatterns(this.app.vault.configDir, this.settings.includeConfigDir),
+      ...this.settings.excludePatterns,
+    ];
+  }
+
+  private syncableFiles(): string[] {
+    return collectSyncableFiles(
+      this.app.vault.getFiles().map((file) => file.path),
+      this.excludePatterns()
+    );
+  }
+
+  /** Vault root on desktop; "" on mobile, where the adapter has no path. */
+  private getVaultPath(): string {
+    const adapter = this.app.vault.adapter;
+    return adapter instanceof FileSystemAdapter ? adapter.getBasePath() : "";
+  }
+
+  private isConnected(): boolean {
+    const s = this.settings;
+    return Boolean(s.githubToken && s.githubUsername && s.repoOwner && s.repoName);
+  }
+
+  // ── Status ──────────────────────────────────────────────────────────────────
 
   setStatus(status: SyncStatus, detail?: string): void {
     this.statusBar.set(status, detail);
@@ -54,7 +124,8 @@ export default class GithubRepoSyncPlugin extends Plugin {
     );
   }
 
-  /** Called after a successful Device Flow login. */
+  // ── Connection / repository selection ───────────────────────────────────────
+
   async onConnected(token: string, username: string): Promise<void> {
     this.settings.githubToken = token;
     this.settings.githubUsername = username;
@@ -70,12 +141,93 @@ export default class GithubRepoSyncPlugin extends Plugin {
     }).open();
   }
 
-  /** Completed in the plugin-wiring task. */
   async applyRepoChoice(choice: RepoChoice): Promise<void> {
-    new Notice(`Repository selected (${choice.kind}). Wiring completes on next step.`);
+    const token = this.settings.githubToken;
+    const username = this.settings.githubUsername;
+    if (!token || !username) {
+      new Notice("Connect your GitHub account first.");
+      return;
+    }
+
+    try {
+      if (choice.kind === "create") {
+        await createRepo(token, choice.name, choice.description);
+        this.settings.repoOwner = username;
+        this.settings.repoName = choice.name;
+        this.settings.branch = "main";
+      } else {
+        const repo = await getRepo(token, choice.owner, choice.name);
+        this.settings.repoOwner = choice.owner;
+        this.settings.repoName = choice.name;
+        this.settings.branch = repo?.default_branch || choice.branch || "main";
+      }
+      await this.saveSettings();
+      await this.initializeRepo();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.setStatus("error", message);
+      new Notice(`Could not set up the repository: ${message}`);
+    }
+  }
+
+  private makeGitSync(): GitSync {
+    const s = this.settings;
+    return new GitSync({
+      adapter: this.app.vault.adapter,
+      vaultPath: this.getVaultPath(),
+      token: s.githubToken,
+      username: s.githubUsername,
+      repoName: s.repoName,
+      branch: s.branch,
+      remoteUrl: `https://github.com/${s.repoOwner}/${s.repoName}.git`,
+      onSkip: (unsafe) => this.notifyUnsafe(unsafe),
+    });
+  }
+
+  /** §10.1–10.2: reconcile the vault and the chosen repo without overwriting. */
+  private async initializeRepo(): Promise<void> {
+    if (!this.isConnected()) return;
+
+    this.setStatus("connecting");
+    const sync = this.makeGitSync();
+    const files = this.syncableFiles();
+    const alreadyInitialized = (await sync.isInitialized()) && (await sync.hasLocalBranch());
+    const remoteHasBranch = await sync.hasRemoteBranch();
+
+    const action = decideReconcileAction({
+      alreadyInitialized,
+      repoExists: true,
+      repoIsEmpty: !remoteHasBranch,
+      vaultHasFiles: files.length > 0,
+    });
+
+    if (action === "block") {
+      this.setStatus("error", "repository not empty");
+      new Notice(
+        "This repository already has content and this vault is not empty. Open an empty vault to clone it, or choose an empty repository. Nothing was changed."
+      );
+      return;
+    }
+
+    if (action === "init-push") {
+      await sync.initAndPush(files);
+      new Notice(`Initialised ${this.settings.repoOwner}/${this.settings.repoName}.`);
+    } else if (action === "clone") {
+      const hadCommits = await sync.clone();
+      if (!hadCommits) await sync.initAndPush(files);
+      new Notice(`Cloned ${this.settings.repoOwner}/${this.settings.repoName}.`);
+    }
+
+    await this.saveSettings();
+    await this.bootSyncEngine();
+    this.setStatus("idle");
   }
 
   async disconnect(): Promise<void> {
+    this.syncQueue?.stop();
+    this.syncQueue = null;
+    this.gitSync = null;
+
     this.settings.githubToken = "";
     this.settings.githubUsername = "";
     this.settings.repoOwner = "";
@@ -86,12 +238,129 @@ export default class GithubRepoSyncPlugin extends Plugin {
     new Notice("Disconnected from GitHub.");
   }
 
-  /** Restarts the periodic sync timer (wired in the plugin-wiring task). */
+  // ── Sync engine ─────────────────────────────────────────────────────────────
+
+  private async bootSyncEngine(): Promise<void> {
+    if (!this.isConnected()) return;
+
+    const gitSync = this.makeGitSync();
+    this.gitSync = gitSync;
+    this.syncQueue = new SyncQueue(
+      async (changed) => {
+        const result = await gitSync.sync(changed);
+        if (result.conflictFiles.length > 0) this.showConflictModal(result.conflictFiles);
+        return result;
+      },
+      {
+        debounceMs: this.settings.syncIntervalMs,
+        onStatus: (status, detail) => {
+          this.setStatus(status, detail);
+          if (status === "idle") {
+            this.settings.lastSyncTime = Date.now();
+            void this.saveSettings();
+          }
+        },
+      }
+    );
+    this.restartPeriodicSync();
+  }
+
   restartPeriodicSync(): void {
-    /* wired later */
+    if (!this.syncQueue) return;
+    this.syncQueue.startPeriodic(this.settings.syncIntervalMinutes * 60_000);
+  }
+
+  private registerVaultEvents(): void {
+    this.registerEvent(
+      this.app.vault.on("modify", (file: TAbstractFile) => {
+        if (file instanceof TFile) this.enqueuePath(file.path);
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("create", (file: TAbstractFile) => {
+        if (file instanceof TFile) this.enqueuePath(file.path);
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("delete", (file: TAbstractFile) => {
+        this.enqueuePath(file.path);
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (file: TAbstractFile, oldPath: string) => {
+        this.enqueuePath(oldPath);
+        if (file instanceof TFile) {
+          this.enqueuePath(file.path);
+        } else if (file instanceof TFolder) {
+          const prefix = `${file.path}/`;
+          for (const f of this.app.vault.getFiles()) {
+            if (f.path.startsWith(prefix)) this.enqueuePath(f.path);
+          }
+        }
+      })
+    );
+  }
+
+  private registerFocusSync(): void {
+    const maybePull = () => {
+      if (this.settings.syncOnFocus) void this.pullOnOpen();
+    };
+    this.registerDomEvent(window, "focus", maybePull);
+    this.registerDomEvent(document, "visibilitychange", () => {
+      if (!document.hidden) maybePull();
+    });
+  }
+
+  private enqueuePath(path: string): void {
+    if (!this.syncQueue || !this.settings.autoSync) return;
+    if (isExcluded(path, this.excludePatterns())) return;
+    this.syncQueue.enqueue(path);
   }
 
   async triggerManualSync(): Promise<void> {
-    new Notice("GitHub Repo Sync: not connected yet. Open settings to set it up.");
+    if (!this.syncQueue || !this.gitSync) {
+      new Notice("GitHub Repo Sync: not connected. Open settings to set it up.");
+      return;
+    }
+    for (const path of this.syncableFiles()) this.syncQueue.enqueue(path);
+    await this.syncQueue.flushNow();
+  }
+
+  private async pullOnOpen(): Promise<void> {
+    if (!this.gitSync) return;
+    this.setStatus("pulling");
+    try {
+      const conflicts = await this.gitSync.pull();
+      if (conflicts.length > 0) {
+        this.setStatus("conflict");
+        this.showConflictModal(conflicts);
+      } else {
+        this.setStatus("idle");
+      }
+    } catch (err) {
+      this.setStatus("error", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private showConflictModal(conflicts: ConflictFile[]): void {
+    new ConflictModal(this.app, conflicts, async (filepath, resolved) => {
+      if (!this.gitSync) return;
+      const remaining = await this.gitSync.resolveConflict(filepath, resolved);
+      if (remaining === 0) {
+        this.settings.lastSyncTime = Date.now();
+        await this.saveSettings();
+        this.setStatus("idle");
+      }
+    }).open();
+  }
+
+  private notifyUnsafe(unsafe: UnsafePath[]): void {
+    const names = unsafe
+      .map((u) => u.path)
+      .slice(0, 5)
+      .join(", ");
+    new Notice(
+      `Skipped ${unsafe.length} path(s) that cannot sync across platforms: ${names}`
+    );
   }
 }

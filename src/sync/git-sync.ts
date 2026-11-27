@@ -145,6 +145,17 @@ export class GitSync {
     }
   }
 
+  /** True when the remote already has the working branch (used to detect empties). */
+  async hasRemoteBranch(): Promise<boolean> {
+    const info = await git.getRemoteInfo({
+      http: this.http,
+      url: this.remoteUrl,
+      onAuth: () => ({ username: this.username, password: this.token }),
+    });
+    const heads = (info.refs as { heads?: Record<string, string> } | undefined)?.heads;
+    return Boolean(heads?.[this.branch]);
+  }
+
   private async pathExists(relPath: string): Promise<boolean> {
     try {
       await this.fs.promises.stat(`${this.dir}/${relPath}`);
@@ -157,13 +168,7 @@ export class GitSync {
   // ── Setup ─────────────────────────────────────────────────────────────────
 
   async clone(): Promise<boolean> {
-    const info = await git.getRemoteInfo({
-      http: this.http,
-      url: this.remoteUrl,
-      onAuth: () => ({ username: this.username, password: this.token }),
-    });
-    const heads = (info.refs as { heads?: Record<string, string> } | undefined)?.heads;
-    if (!heads?.[this.branch]) return false;
+    if (!(await this.hasRemoteBranch())) return false;
 
     await git.clone({ ...this.netOpts(), singleBranch: true, ref: this.branch });
     return this.hasLocalBranch();
