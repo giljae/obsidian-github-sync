@@ -25,3 +25,35 @@
     transform: rotate(360deg);
   }
 }
+
+/* Conflict modal */
+.github-repo-sync-diff {
+  margin: 8px 0;
+  font-family: var(--font-monospace);
+  font-size: var(--font-smaller);
+}
+.github-repo-sync-removed {
+  color: var(--text-error);
+}
+.github-repo-sync-added {
+  color: var(--text-success);
+}
+.github-repo-sync-conflict-columns {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+}
+.github-repo-sync-conflict-column {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.github-repo-sync-conflict-column pre {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.github-repo-sync-conflict-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
