@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import * as git from "isomorphic-git";
 import type { DataAdapter } from "obsidian";
 import { GitSync, type FsLike, type HttpClient } from "../../src/sync/git-sync";
+import type { UnsafePath } from "../../src/util/path-safety";
 
 /**
  * isomorphic-git cannot push/clone a local path directly — it always needs an
@@ -55,6 +56,9 @@ const nodeHttp: HttpClient = {
     });
   },
 };
+
+/** Exported so tests can wrap it (e.g. to simulate a concurrent push). */
+export const testHttp = nodeHttp;
 
 function startHttpBackend(projectRoot: string): Promise<{ server: http.Server; port: number }> {
   return new Promise((resolve) => {
@@ -106,7 +110,7 @@ function startHttpBackend(projectRoot: string): Promise<{ server: http.Server; p
 export interface TestRemote {
   root: string;
   url: string;
-  makeSync(dir: string): GitSync;
+  makeSync(dir: string, opts?: { http?: HttpClient; onSkip?: (unsafe: UnsafePath[]) => void }): GitSync;
   write(dir: string, rel: string, content: string): void;
   read(dir: string, rel: string): string;
   exists(dir: string, rel: string): boolean;
@@ -125,7 +129,7 @@ export async function makeTestRemote(): Promise<TestRemote> {
   return {
     root,
     url,
-    makeSync(dir: string) {
+    makeSync(dir: string, opts: { http?: HttpClient; onSkip?: (unsafe: UnsafePath[]) => void } = {}) {
       fs.mkdirSync(dir, { recursive: true });
       return new GitSync({
         adapter: {} as DataAdapter,
@@ -135,8 +139,9 @@ export async function makeTestRemote(): Promise<TestRemote> {
         repoName: "remote",
         branch: "main",
         fs: fs as unknown as FsLike,
-        http: nodeHttp,
+        http: opts.http ?? nodeHttp,
         remoteUrl: url,
+        onSkip: opts.onSkip,
       });
     },
     write(dir, rel, content) {
