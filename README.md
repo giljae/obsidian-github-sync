@@ -71,7 +71,7 @@ To use the same notes on another device, install the plugin there and pick the
 ### Option B — Manual install
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the latest release.
-2. Create the folder `.obsidian/plugins/obsidian-github-sync/` inside your vault.
+2. Create the folder `.obsidian/plugins/github-repo-sync/` inside your vault.
 3. Copy the three files there.
 4. Open **Settings → Community plugins**, turn off Restricted Mode if prompted, and enable **GitHub Repo Sync**.
 
@@ -325,7 +325,7 @@ Yes — GitHub renders Markdown beautifully. Open `github.com/<you>/<repo>`.
 No analytics, telemetry, or third-party servers are used.
 
 **Your token** is stored only in Obsidian's local plugin data
-(`.obsidian/plugins/obsidian-github-sync/data.json`) on each device and is never
+(`.obsidian/plugins/github-repo-sync/data.json`) on each device and is never
 synced to the repository (the config folder is excluded by default).
 
 **To revoke access:** GitHub → **Settings → Applications → Authorized OAuth Apps** → revoke
@@ -386,12 +386,12 @@ npm test        # unit tests
 ### Test in a vault
 
 Copy `main.js`, `manifest.json` and `styles.css` into
-`YourVault/.obsidian/plugins/obsidian-github-sync/`, then enable the plugin.
+`YourVault/.obsidian/plugins/github-repo-sync/`, then enable the plugin.
 During development you can symlink the project into the plugins folder so every
 build is picked up automatically:
 
 ```bash
-ln -s "$(pwd)" "YourVault/.obsidian/plugins/obsidian-github-sync"
+ln -s "$(pwd)" "YourVault/.obsidian/plugins/github-repo-sync"
 ```
 
 ### Releasing

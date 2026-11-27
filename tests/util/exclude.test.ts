@@ -10,7 +10,7 @@ describe("exclusions", () => {
   it("keeps config but drops volatile files when opted in", () => {
     const p = defaultExcludePatterns(".obsidian", true);
     expect(isExcluded(".obsidian/app.json", p)).toBe(false);
-    expect(isExcluded(".obsidian/plugins/obsidian-github-sync/data.json", p)).toBe(true);
+    expect(isExcluded(".obsidian/plugins/github-repo-sync/data.json", p)).toBe(true);
   });
   it("always excludes .git and OS junk", () => {
     const p = defaultExcludePatterns(".obsidian", false);

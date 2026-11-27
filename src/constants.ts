@@ -4,7 +4,7 @@ declare const __CLIENT_ID__: string;
 
 export const CLIENT_ID: string = __CLIENT_ID__;
 
-export const PLUGIN_ID = "obsidian-github-sync";
+export const PLUGIN_ID = "github-repo-sync";
 export const PLUGIN_NAME = "GitHub Repo Sync";
 
 export const GITHUB_DEVICE_URL = "https://github.com/login/device/code";

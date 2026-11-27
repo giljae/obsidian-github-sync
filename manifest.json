@@ -1,10 +1,10 @@
 {
-  "id": "obsidian-github-sync",
+  "id": "github-repo-sync",
   "name": "GitHub Repo Sync",
   "version": "1.0.0",
   "minAppVersion": "1.0.0",
   "description": "Sync your vault across desktop and mobile through a private GitHub repo you choose.",
   "author": "Giljae Joo",
-  "authorUrl": "",
+  "authorUrl": "https://github.com/giljae",
   "isDesktopOnly": false
 }
