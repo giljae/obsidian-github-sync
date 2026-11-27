@@ -1,0 +1,25 @@
+{
+  "name": "obsidian-github-sync",
+  "version": "0.1.0",
+  "description": "Sync your Obsidian vault across desktop and mobile through a private GitHub repo you choose.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "buffer": "^6.0.3",
+    "isomorphic-git": "^1.27.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0",
+    "obsidian": "latest",
+    "tslib": "^2.7.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
