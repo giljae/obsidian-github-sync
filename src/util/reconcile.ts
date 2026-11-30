@@ -16,7 +16,12 @@ export interface ReconcileInput {
 export type RepoSetupResult =
   | { ok: true }
   | { ok: false; reason: "collisions"; paths: string[] }
-  | { ok: false; reason: "unverifiable" };
+  /** This vault already has a git history; cloning over it would destroy it. */
+  | { ok: false; reason: "existing-checkout"; detail: string }
+  /** The repository's history is unrelated to this vault's. */
+  | { ok: false; reason: "unrelated-history" }
+  /** The clone worked but pushing the vault's own files did not. */
+  | { ok: false; reason: "upload-failed"; error: string };
 
 export function decideReconcileAction(opts: ReconcileInput): ReconcileAction {
   if (opts.alreadyInitialized) return "reconnect";

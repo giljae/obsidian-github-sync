@@ -127,8 +127,9 @@ export async function listRepoFiles(
   name: string,
   branch: string
 ): Promise<RepoTree> {
+  // Branch names may contain `/`, `#` or `%`; the ref endpoint takes one segment.
   const ref = await ghFetch<GitRefResponse>(
-    `/repos/${owner}/${name}/git/ref/heads/${branch}`,
+    `/repos/${owner}/${name}/git/ref/heads/${encodeURIComponent(branch)}`,
     token
   );
   const tree = await ghFetch<GitTreeResponse>(

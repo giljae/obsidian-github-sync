@@ -156,6 +156,8 @@ use a repository that is for notes.
 | New, or no commits yet | anything | Your vault is committed and pushed as the first snapshot. |
 | Has content | files the repository does not have | The repository is **cloned**, then your extra files — including the note Obsidian creates for a new vault — are **uploaded**. |
 | Has content | a file with different content at the same path | **Stopped.** Nothing is changed, and the plugin lists the conflicting paths. |
+| Has content | a folder that is already a git repository | **Stopped.** Cloning over it would destroy that history, so the plugin asks you to move it aside first. |
+| Has content | unrelated history (a repository from a different setup) | **Stopped.** The two note sets are not merged automatically. |
 
 **About the welcome note.** Obsidian writes a start note into every new vault
 (`Welcome.md`, `환영합니다.md`, and so on). It is an ordinary note that exists
@@ -166,8 +168,11 @@ repository straight away.
 Before cloning, the plugin compares the repository's files with the vault's by
 path and content. Only a path that exists on **both** sides with **different**
 content stops it — that is the one case where cloning would overwrite one of the
-two. When that happens the previous repository (if any) stays selected and
-nothing is written.
+two. The comparison covers paths that are normally excluded from syncing too
+(for example, a repository that commits `.obsidian/`), and it treats two names
+that differ only by letter case as the same file, because they are on macOS,
+Windows and iOS. When a collision is found the previous repository (if any) stays
+selected and nothing is written.
 
 ---
 
@@ -321,7 +326,13 @@ which holds your access token, is **always** excluded and cannot be synced.
 
 **`✗ Sync failed`** — Check your connection first. Then open **Settings → GitHub Repo Sync**; if you appear signed out, reconnect. GitHub tokens can be revoked, and reconnecting issues a fresh one.
 
-**"Cannot merge this repository"** — The listed files exist at the same path with different content in your vault and in the repository, so cloning would overwrite one side. Nothing was changed and the previous repository (if any) is still selected. Rename or move those local files, choose the repository, then move them back — or choose a different repository.
+**"Cannot merge this repository"** — The listed files exist at the same path with different content in your vault and in the repository, so cloning would overwrite one side. Nothing was changed and the previous repository (if any) is still selected. Rename or move those local files, then press **Try again** — or choose a different repository.
+
+**"This vault is already linked to a repository"** — The vault folder already contains a git repository from an earlier setup, and cloning another one into it would destroy that history. Nothing was changed. Move the vault's `.git` folder somewhere safe (or start a new vault), then connect again.
+
+**"This repository holds different notes"** — The repository was set up from a different vault, so its history and this vault's have nothing in common. The plugin does not merge unrelated histories. To put these notes on another device, follow [Adding another device](#adding-another-device).
+
+**"Notes were downloaded but not uploaded"** — The clone worked, but pushing this vault's extra files failed. The next sync retries; if it keeps failing, check that your account still has write access to the repository.
 
 **Where does Obsidian's welcome note go?** Nowhere special. `Welcome.md` (or `환영합니다.md`, depending on your Obsidian language) exists only in your vault, so the first sync uploads it to the repository like any other note.
 

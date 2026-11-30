@@ -119,6 +119,21 @@ export class GitSync {
     return Boolean((await this.remoteHeads())[this.ref]);
   }
 
+  /** The branch tip on the remote, or null when the branch does not exist. */
+  async remoteCommit(): Promise<string | null> {
+    return (await this.remoteHeads())[this.ref] ?? null;
+  }
+
+  /** Whether this checkout already holds the given commit. */
+  async hasCommitObject(oid: string): Promise<boolean> {
+    try {
+      await git.readCommit({ fs: this.fs, dir: this.dir, oid });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async remoteHeads(): Promise<Record<string, string>> {
     const info = await git.getRemoteInfo({
       http: this.http,

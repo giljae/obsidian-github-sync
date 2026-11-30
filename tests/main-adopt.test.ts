@@ -31,7 +31,12 @@ function treeHandler(files: Array<[string, string]>, truncated = false) {
   );
 }
 
-function makePlugin(opts: { files: string[]; sync: Record<string, unknown> }) {
+function makePlugin(opts: {
+  files: string[];
+  sync?: Record<string, unknown>;
+  /** Files that exist on disk but are not syncable (excluded config, OS junk). */
+  localPaths?: string[];
+}) {
   const plugin = new GithubRepoSyncPlugin({} as any, {} as any);
   plugin.settings = {
     ...DEFAULT_SETTINGS,
@@ -45,20 +50,24 @@ function makePlugin(opts: { files: string[]; sync: Record<string, unknown> }) {
     vault: {
       configDir: ".obsidian",
       getFiles: () => opts.files.map((path) => ({ path })),
+      adapter: { basePath: "" },
     },
   };
   (plugin as any).setStatus = () => {};
+  (plugin as any).localVaultPaths = async () => new Set(opts.localPaths ?? opts.files);
   (plugin as any).makeGitSync = () => ({
     isInitialized: async () => false,
     hasLocalBranch: async () => false,
     hasRemoteBranch: async () => true,
+    remoteCommit: async () => "remote-commit",
+    hasCommitObject: async () => true,
     clone: async () => true,
     initAndPush: async () => {},
     localFileHashes: async () => new Map(),
     ...opts.sync,
   });
   (plugin as any).bootSyncEngine = async () => {};
-  (plugin as any).runFullSync = async () => {};
+  (plugin as any).runFullSync = async () => ({ success: true, conflictFiles: [] });
   return plugin;
 }
 
@@ -85,6 +94,7 @@ describe("initializeRepo", () => {
     });
     (plugin as any).runFullSync = async () => {
       synced += 1;
+      return { success: true, conflictFiles: [] };
     };
 
     expect(await (plugin as any).initializeRepo()).toEqual({ ok: true });
@@ -95,7 +105,10 @@ describe("initializeRepo", () => {
   });
 
   it("hashes only the paths the repository also has", async () => {
-    treeHandler([["shared.md", "same"], ["only-remote.md", "x"]]);
+    treeHandler([
+      ["shared.md", "same"],
+      ["only-remote.md", "x"],
+    ]);
     let hashed: string[] | null = null;
     const plugin = makePlugin({
       files: ["shared.md", "환영합니다.md"],
@@ -131,15 +144,6 @@ describe("initializeRepo", () => {
       paths: ["a.md"],
     });
     expect(cloned).toBe(0);
-  });
-
-  it("blocks as unverifiable when GitHub truncated the tree", async () => {
-    treeHandler([["a.md", "repo-oid"]], true);
-    const plugin = makePlugin({ files: ["a.md"], sync: {} });
-    expect(await (plugin as any).initializeRepo()).toEqual({
-      ok: false,
-      reason: "unverifiable",
-    });
   });
 
   it("reports a checkout conflict during clone as collisions", async () => {
@@ -178,7 +182,7 @@ describe("initializeRepo", () => {
   it("stops the previous sync engine only when setup succeeds", async () => {
     treeHandler([["a.md", "repo-oid"]]);
     let stopped = 0;
-    const okPlugin = makePlugin({ files: ["환영합니다.md"], sync: {} });
+    const okPlugin = makePlugin({ files: ["환영합니다.md"] });
     (okPlugin as any).syncQueue = {
       stop: () => {
         stopped += 1;
@@ -202,5 +206,162 @@ describe("initializeRepo", () => {
     };
     await (blockedPlugin as any).initializeRepo();
     expect(stopped).toBe(0);
+  });
+});
+
+describe("initializeRepo — refusing to clone over an existing checkout", () => {
+  it("never clones into a vault whose .git holds other history", async () => {
+    treeHandler([["a.md", "repo-oid"]]);
+    let cloned = 0;
+    // Initialised, but no branch named `trunk`: the previous repository used `main`.
+    const plugin = makePlugin({
+      files: ["note.md"],
+      sync: {
+        isInitialized: async () => true,
+        hasLocalBranch: async () => false,
+        clone: async () => {
+          cloned += 1;
+          return true;
+        },
+      },
+    });
+
+    expect(await (plugin as any).initializeRepo()).toEqual({
+      ok: false,
+      reason: "existing-checkout",
+      detail: "trunk",
+    });
+    expect(cloned).toBe(0);
+  });
+});
+
+describe("initializeRepo — excluded paths", () => {
+  it("blocks when an excluded local file differs from the repository's copy", async () => {
+    // The repository commits .obsidian/app.json, which every vault also has.
+    treeHandler([
+      ["a.md", "repo-oid"],
+      [".obsidian/app.json", "remote-config"],
+    ]);
+    let cloned = 0;
+    const plugin = makePlugin({
+      files: ["환영합니다.md"],
+      localPaths: ["환영합니다.md", ".obsidian/app.json"],
+      sync: {
+        clone: async () => {
+          cloned += 1;
+          return true;
+        },
+        localFileHashes: async (paths: string[]) =>
+          new Map(paths.map((path) => [path, path === "a.md" ? "repo-oid" : "local-config"])),
+      },
+    });
+
+    expect(await (plugin as any).initializeRepo()).toEqual({
+      ok: false,
+      reason: "collisions",
+      paths: [".obsidian/app.json"],
+    });
+    expect(cloned).toBe(0);
+  });
+
+  it("clones when the repository's excluded files match the vault's", async () => {
+    treeHandler([
+      ["a.md", "repo-oid"],
+      [".DS_Store", "junk"],
+    ]);
+    const plugin = makePlugin({
+      files: ["환영합니다.md"],
+      localPaths: ["환영합니다.md", ".DS_Store"],
+      sync: {
+        localFileHashes: async (paths: string[]) => new Map(paths.map((p) => [p, "junk"])),
+      },
+    });
+    expect(await (plugin as any).initializeRepo()).toEqual({ ok: true });
+  });
+});
+
+describe("initializeRepo — paths that differ only by letter case", () => {
+  it("blocks instead of letting the clone overwrite the vault's file", async () => {
+    treeHandler([["Notes/Todo.md", "repo-oid"]]);
+    let cloned = 0;
+    const plugin = makePlugin({
+      files: ["notes/todo.md"],
+      sync: {
+        clone: async () => {
+          cloned += 1;
+          return true;
+        },
+      },
+    });
+
+    expect(await (plugin as any).initializeRepo()).toEqual({
+      ok: false,
+      reason: "collisions",
+      paths: ["notes/todo.md (repository has Notes/Todo.md)"],
+    });
+    expect(cloned).toBe(0);
+  });
+});
+
+describe("initializeRepo — switching repositories", () => {
+  it("refuses to adopt a repository whose histories are unrelated", async () => {
+    treeHandler([["a.md", "repo-oid"]]);
+    let cloned = 0;
+    const plugin = makePlugin({
+      files: ["note.md"],
+      sync: {
+        // Initialised, and the branch exists locally — the old "reconnect" path.
+        isInitialized: async () => true,
+        hasLocalBranch: async () => true,
+        hasCommitObject: async (oid: string) => oid !== "remote-commit",
+        clone: async () => {
+          cloned += 1;
+          return true;
+        },
+      },
+    });
+    // The remote branch tip is a commit this checkout has never seen.
+    __setRequestUrlHandler((p) =>
+      p.url.includes("/git/ref/")
+        ? {
+            status: 200,
+            headers: {},
+            arrayBuffer: new ArrayBuffer(0),
+            text: "",
+            json: { object: { sha: "remote-commit" } },
+          }
+        : {
+            status: 200,
+            headers: {},
+            arrayBuffer: new ArrayBuffer(0),
+            text: "",
+            json: {
+              truncated: false,
+              tree: [{ path: "a.md", mode: "100644", type: "blob", sha: "repo-oid" }],
+            },
+          }
+    );
+
+    expect(await (plugin as any).initializeRepo()).toEqual({
+      ok: false,
+      reason: "unrelated-history",
+    });
+    expect(cloned).toBe(0);
+  });
+});
+
+describe("initializeRepo — failed first upload", () => {
+  it("reports a failed upload instead of claiming success", async () => {
+    treeHandler([["a.md", "repo-oid"]]);
+    const plugin = makePlugin({ files: ["환영합니다.md"] });
+    (plugin as any).runFullSync = async () => ({
+      success: false,
+      conflictFiles: [],
+      error: "push rejected",
+    });
+
+    const result = await (plugin as any).initializeRepo();
+    expect(result).toEqual({ ok: false, reason: "upload-failed", error: "push rejected" });
+    expect(__notices.join(" ")).not.toContain("uploaded 1 local file");
   });
 });

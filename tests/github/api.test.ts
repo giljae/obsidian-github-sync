@@ -115,3 +115,14 @@ it("listRepoFiles reports a truncated tree", async () => {
   );
   expect((await listRepoFiles("tok", "me", "notes", "main")).truncated).toBe(true);
 });
+
+it("listRepoFiles encodes each part of a branch name", async () => {
+  __setRequestUrlHandler((p) => {
+    calls.push(p);
+    return p.url.includes("/git/ref/")
+      ? res(200, { object: { sha: "c" } })
+      : res(200, { truncated: false, tree: [] });
+  });
+  await listRepoFiles("tok", "me", "notes", "feature/#12");
+  expect(calls[0].url).toBe("https://api.github.com/repos/me/notes/git/ref/heads/feature%2F%2312");
+});

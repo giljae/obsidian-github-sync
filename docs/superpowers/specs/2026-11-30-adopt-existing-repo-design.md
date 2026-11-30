@@ -89,15 +89,34 @@ A collision is **the same path with a different blob OID**. Same OID is safe —
 isomorphic-git's checkout indexes an identical file instead of conflicting.
 Paths present on only one side are merged by the following sync.
 
-- `remoteListingTruncated` (GitHub truncated the tree, >100k entries) → block
-  with reason `unverifiable`: the plugin cannot promise it checked every path.
+Both refusals the review found are handled before anything is written:
+
+- **An existing checkout.** A vault whose `.git` already holds another
+  repository's history is never cloned over: the clone's failure cleanup deletes
+  that `.git`, so adoption refuses with `existing-checkout` instead.
+- **A case-only difference.** `Notes/Todo.md` in the repository and
+  `notes/todo.md` in the vault are one file on macOS, Windows and iOS but two to
+  git, so an exact-match comparison would let the clone overwrite a note. They
+  count as a collision.
+
+Excluded paths are compared too. `vault.getFiles()` omits the config folder, yet
+`.obsidian/app.json` is exactly what a repository created by another tool
+contains, so the pre-check lists the config folder from the adapter and hashes
+whatever overlaps. Paths the plugin never syncs are reported only when they
+actually differ, so such a repository can still be adopted.
+
+A reconnect (a vault already initialised on the same branch) is only valid when
+the checkout really contains the remote tip; otherwise the two are different
+repositories sharing a branch name, and the result is `unrelated-history`.
 
 ### Blocked modal (`src/ui/reconcile-modal.ts`)
 
-`ReconcileBlockedModal` shows: what happened, up to 50 colliding paths (with a
-"…and N more" line), the sentence that files unique to the vault (such as the
-start note) are **not** the problem and are uploaded after a clone, and one
-button — **Choose another repository**.
+One modal for every refusal, always saying what happened, that nothing was
+changed, and what to do next: the colliding paths (up to 50, with a "…and N
+more" line) plus **Try again** and **Choose another repository**; the existing
+checkout with the instruction to move `.git` aside; the unrelated history; and
+the failed first upload with its error. The blocked case used to be a dead end
+that told people to open an empty vault, which Obsidian makes impossible.
 
 ### Settings (`src/ui/repo-row.ts`, `src/ui/settings-tab.ts`)
 
@@ -124,16 +143,21 @@ button — **Choose another repository**.
 ### Testing
 
 - `planAdoption`: vault-only file → clone; identical path+OID → clone; differing
-  OID → block with the path; truncated listing → block `unverifiable`.
+  OID → block with the path.
+- `caseCollisions`: a path differing only by letter case is reported.
+- `adoptableRemotePaths`: excluded repository files are dropped from the sync set.
 - `decideReconcileAction`: reconnect / init-push / adopt.
-- `listRepoFiles`: URL, blob filtering, `truncated`.
-- `GitSync.localFileHashes`: known OID; unreadable path skipped.
+- `listRepoFiles`: URL, blob filtering, `truncated`, branch encoding.
+- `GitSync.localFileHashes`: known OID; unreadable path skipped; base-less paths.
 - `GitSync.clone` into a vault holding an unrelated file: file survives and a
-  later sync uploads it (characterisation of the premise).
+  later sync uploads it; and a refused clone leaves no `.git` **through the
+  plugin's own `AdapterFs`**, which also pins the adapter's root-path handling.
 - `initializeRepo` (plugin-level, fake `GitSync`, mocked `requestUrl`): welcome
   note only → clone + full sync + `{ ok: true }`; differing shared path → block
-  with the path, no clone, no boot.
-- `applyRepoChoice`: 404 for an existing repo → nothing saved, previous kept.
+  with the path, no clone; excluded config collision → block; case-only clash →
+  block; existing `.git` → `existing-checkout`, no clone; unrelated history →
+  `unrelated-history`; failed upload → `upload-failed`.
+- `applyRepoChoice`: 404 and read-only repositories change nothing.
 - `repositoryRow`: both states.
 
 ### Docs

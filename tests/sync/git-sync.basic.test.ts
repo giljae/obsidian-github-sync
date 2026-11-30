@@ -117,4 +117,39 @@ describe("GitSync basic operations", () => {
     expect(remote.read(w2, "a.md")).toBe("local-edit");
     expect(fs.existsSync(path.join(w2, ".git"))).toBe(false);
   });
+
+  it("leaves no .git behind after a refused clone through the vault adapter", async () => {
+    // The plugin never clones with Node's fs: this pins the real bridge, whose
+    // recursive rmdir runs a clone's own failure cleanup.
+    remote = await makeTestRemote();
+    const w1 = `${remote.root}/w1`;
+    const s1 = remote.makeSync(w1);
+    remote.write(w1, "a.md", "from-repo");
+    await s1.initAndPush(["a.md"]);
+
+    const adapter = new MemoryAdapter();
+    const fsLike = createFsAdapter(adapter as unknown as DataAdapter, "");
+    await adapter.write("a.md", "local-edit");
+    const s2 = new GitSync({
+      adapter: adapter as unknown as DataAdapter,
+      vaultPath: "",
+      token: "x",
+      username: "u",
+      repoName: "r",
+      fs: fsLike,
+      http: testHttp,
+      remoteUrl: remote.url,
+    });
+
+    let paths: string[] | null = null;
+    try {
+      await s2.clone();
+      throw new Error("clone should have refused");
+    } catch (err) {
+      paths = checkoutConflictPaths(err);
+    }
+    expect(paths).toEqual(["a.md"]);
+    expect((await adapter.readBinary("a.md")).byteLength).toBeGreaterThan(0);
+    expect(await adapter.stat(".git")).toBeNull();
+  });
 });

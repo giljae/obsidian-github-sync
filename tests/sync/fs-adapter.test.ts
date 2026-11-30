@@ -55,4 +55,17 @@ describe("createFsAdapter", () => {
     await fs.promises.rmdir("/vault/.git", { recursive: true });
     await expect(fs.promises.stat("/vault/.git")).rejects.toMatchObject({ code: "ENOENT" });
   });
+
+  it("treats '.', './' and './x' as the vault root and its children (mobile)", async () => {
+    // isomorphic-git builds paths as `${dir}/${fullpath}`, so with an empty
+    // vaultPath it asks for "./" and "./a.md" rather than "." and "a.md".
+    const fs = make("");
+    await fs.promises.writeFile("a.md", "hi");
+
+    await expect(fs.promises.stat(".")).resolves.toMatchObject({ type: "dir" });
+    await expect(fs.promises.lstat("./")).resolves.toMatchObject({ type: "dir" });
+    await expect(fs.promises.lstat("/.")).resolves.toMatchObject({ type: "dir" });
+    await expect(fs.promises.stat("./a.md")).resolves.toMatchObject({ type: "file" });
+    expect((await fs.promises.readdir("./")).sort()).toEqual(["a.md"]);
+  });
 });

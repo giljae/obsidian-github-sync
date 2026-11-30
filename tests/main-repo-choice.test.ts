@@ -86,4 +86,30 @@ describe("applyRepoChoice", () => {
     expect(saved).toBe(0);
     expect(__notices.join(" ")).toContain("not found");
   });
+
+  it("refuses a repository the account cannot push to", async () => {
+    const plugin = makePlugin();
+    plugin.settings.repoOwner = "me";
+    plugin.settings.repoName = "old";
+    let saved = 0;
+    plugin.saveSettings = async () => {
+      saved += 1;
+    };
+    (plugin as any).settingsTab = { update: () => {} };
+    (plugin as any).initializeRepo = async () => ({ ok: true });
+    __setRequestUrlHandler(() =>
+      respond(200, { ...repoJson, full_name: "someone/notes", permissions: { pull: true, push: false } })
+    );
+
+    await plugin.applyRepoChoice({
+      kind: "existing",
+      owner: "someone",
+      name: "notes",
+      branch: "main",
+    });
+
+    expect(plugin.settings.repoName).toBe("old");
+    expect(saved).toBe(0);
+    expect(__notices.join(" ")).toContain("read-only");
+  });
 });
