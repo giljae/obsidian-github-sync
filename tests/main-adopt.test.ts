@@ -232,7 +232,6 @@ describe("initializeRepo — refusing to clone over an existing checkout", () =>
     expect(await (plugin as any).initializeRepo()).toEqual({
       ok: false,
       reason: "existing-checkout",
-      detail: "trunk",
     });
     expect(cloned).toBe(0);
   });

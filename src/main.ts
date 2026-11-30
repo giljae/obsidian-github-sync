@@ -275,7 +275,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
     if (initialized && !hasBranch) {
       // A .git with other history (another repository, or a branch this vault
       // does not use) must never be cloned over: the copy would be destroyed.
-      return { ok: false, reason: "existing-checkout", detail: this.settings.branch };
+      return { ok: false, reason: "existing-checkout" };
     }
 
     const action = decideReconcileAction({

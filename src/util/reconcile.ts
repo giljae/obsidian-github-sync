@@ -22,7 +22,7 @@ export type RepoSetupResult =
    */
   | { ok: false; reason: "collisions"; paths: string[]; unverified?: true }
   /** This vault already has a git history; cloning over it would destroy it. */
-  | { ok: false; reason: "existing-checkout"; detail: string }
+  | { ok: false; reason: "existing-checkout" }
   /** The repository's history is unrelated to this vault's. */
   | { ok: false; reason: "unrelated-history" }
   /** The clone worked but pushing the vault's own files did not. */
