@@ -1,23 +1,25 @@
 /**
- * Decide what the first sync against a chosen repo should do. Pure so the
- * dangerous case — a non-empty repo against a non-empty vault — is unit-tested.
+ * The shape of the first sync against a chosen repository.
  *
- * Order matters: already-initialised wins; a missing or empty repo is seeded
- * from the vault; an empty vault adopts a populated repo; and two populated
- * sides are refused rather than overwritten.
+ * The vault's own contents no longer decide anything: whether a populated
+ * repository can be adopted is answered path by path in `util/adopt.ts`, which
+ * compares the repository's files with the vault's before anything is cloned.
  */
-export type ReconcileAction = "init-push" | "clone" | "block" | "reconnect";
+export type ReconcileAction = "init-push" | "adopt" | "reconnect";
 
 export interface ReconcileInput {
   alreadyInitialized: boolean;
-  repoExists: boolean;
-  repoIsEmpty: boolean;
-  vaultHasFiles: boolean;
+  repoHasBranch: boolean;
 }
+
+/** Why a repository could not be used, in terms the UI can render. */
+export type RepoSetupResult =
+  | { ok: true }
+  | { ok: false; reason: "collisions"; paths: string[] }
+  | { ok: false; reason: "unverifiable" };
 
 export function decideReconcileAction(opts: ReconcileInput): ReconcileAction {
   if (opts.alreadyInitialized) return "reconnect";
-  if (!opts.repoExists || opts.repoIsEmpty) return "init-push";
-  if (!opts.vaultHasFiles) return "clone";
-  return "block";
+  if (!opts.repoHasBranch) return "init-push";
+  return "adopt";
 }

@@ -21,6 +21,7 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
     const s = this.plugin.settings;
     const connected = Boolean(s.githubToken && s.githubUsername);
     const repoRow = repositoryRow(s);
+    const chosen = Boolean(s.repoOwner && s.repoName);
 
     const account: SettingDefinitionItem[] = connected
       ? [
@@ -29,11 +30,15 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
             name: "Repository",
             desc: repoRow.description,
             render: (setting) => {
-              setting.addButton((button) =>
-                button
-                  .setButtonText(repoRow.buttonLabel)
-                  .onClick(() => this.plugin.openRepoPicker())
-              );
+              repoRow.actions.forEach((action, index) => {
+                setting.addButton((button) => {
+                  button.setButtonText(action.label);
+                  // The common case when nothing is chosen: reuse a repo.
+                  if (index === 0 && !chosen) button.setCta();
+                  button.onClick(() => this.plugin.openRepoPicker(action.view));
+                  return button;
+                });
+              });
             },
           },
           {

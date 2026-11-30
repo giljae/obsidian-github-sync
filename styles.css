@@ -74,9 +74,17 @@
   margin-top: 8px;
 }
 .github-repo-sync-repo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 8px;
   border-radius: var(--radius-s);
   cursor: pointer;
+}
+.github-repo-sync-repo-main {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .github-repo-sync-repo-row:hover {
   background: var(--background-modifier-hover);
@@ -92,6 +100,14 @@
   padding: 0 6px;
   border-radius: var(--radius-s);
   background: var(--background-modifier-border);
+}
+.github-repo-sync-repo-action {
+  flex: 0 0 auto;
+}
+.github-repo-sync-blocked-paths {
+  max-height: 30vh;
+  overflow: auto;
+  font-family: var(--font-monospace);
 }
 
 /* Device flow panel */
