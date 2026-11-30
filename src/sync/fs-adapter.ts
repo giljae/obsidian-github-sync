@@ -36,7 +36,7 @@ export interface FsPromises {
   unlink(path: string): Promise<void>;
   readdir(path: string): Promise<string[]>;
   mkdir(path: string, options?: unknown): Promise<void>;
-  rmdir(path: string): Promise<void>;
+  rmdir(path: string, opts?: { recursive?: boolean }): Promise<void>;
   stat(path: string): Promise<FsStats>;
   lstat(path: string): Promise<FsStats>;
   readlink(path: string): Promise<string>;
@@ -134,8 +134,12 @@ class AdapterFs implements FsPromises {
     }
   }
 
-  async rmdir(): Promise<void> {
-    /* isomorphic-git only uses this during cleanup — a no-op is safe */
+  async rmdir(path: string, opts?: { recursive?: boolean }): Promise<void> {
+    try {
+      await this.adapter.rmdir(this.relative(path), opts?.recursive === true);
+    } catch {
+      /* already gone */
+    }
   }
 
   async stat(path: string): Promise<FsStats> {

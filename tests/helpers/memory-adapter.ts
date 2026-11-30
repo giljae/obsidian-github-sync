@@ -53,6 +53,10 @@ export class MemoryAdapter {
     }
   }
 
+  async rmdir(path: string): Promise<void> {
+    await this.remove(path);
+  }
+
   async list(path: string): Promise<{ files: string[]; folders: string[] }> {
     const normalised = this.norm(path);
     if (normalised !== "" && !this.entries.has(normalised)) throw new Error("ENOENT");

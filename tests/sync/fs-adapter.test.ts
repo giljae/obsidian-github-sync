@@ -47,4 +47,12 @@ describe("createFsAdapter", () => {
     expect(await fs.promises.readFile("a.txt", { encoding: "utf8" })).toBe("hi");
     expect((await fs.promises.stat(".")).isDirectory()).toBe(true);
   });
+
+  it("rmdir removes a folder and its contents when recursive", async () => {
+    const fs = make("/vault");
+    await fs.promises.writeFile("/vault/.git/config", "x");
+    await fs.promises.writeFile("/vault/.git/refs/heads/main", "y");
+    await fs.promises.rmdir("/vault/.git", { recursive: true });
+    await expect(fs.promises.stat("/vault/.git")).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
