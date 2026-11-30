@@ -59,7 +59,7 @@ match.
 
 1. Install the plugin (see [Installation](#installation)).
 2. Open **Settings → GitHub Repo Sync → Connect GitHub**. A browser window opens; approve the request (one click).
-3. Back in Obsidian, open the plugin settings and click **Select repository**. The picker opens on **Use an existing repository**; pick one, or switch to **Create a new repository**. The **Repository** row then shows `github.com/<owner>/<name> (branch: <branch>)`.
+3. Back in Obsidian, open the plugin settings and click **Use an existing repository** (or **Create a new repository**). Pick one from the list, or create one; the **Repository** row then shows `github.com/<owner>/<name> (branch: <branch>)`.
 4. Done. The plugin uploads your vault and keeps it in sync from then on.
 
 To use the same notes on another device, install the plugin there and pick the
@@ -120,43 +120,54 @@ Do this on **every device**, with the **same GitHub account**.
 ## Choosing a repository
 
 After connecting, the settings show a **Repository** row. Until you pick one it
-reads *No repository selected yet.* with a **Select repository** button; once a
-repository is chosen it shows `github.com/<owner>/<name> (branch: <branch>)` and
-the button becomes **Change repository**. Both open the picker.
+reads *No repository selected yet. Reuse one you already have, or create a new
+one.* with two buttons — **Use an existing repository** and **Create a new
+repository** — so the two paths are never mixed up. Once a repository is chosen
+the row shows `github.com/<owner>/<name> (branch: <branch>)` and the buttons
+collapse into one **Change repository**.
 
 ![The repository picker](./docs/screenshots/repo-picker.png)
 
-The picker has two views and opens on the first:
+Both buttons open the same picker, on the matching view:
 
 - **Use an existing repository** — a searchable list of every repository you can
-  push to (your own, ones you collaborate on, and your organisations'). Click a
-  row to use it. Choose this when the notes already live in a repository — for
-  example, to bring the **same notes to another device**.
+  push to (your own, ones you collaborate on, and your organisations'). Each row
+  has a **Use this repository** button (clicking anywhere on the row works too).
+  If the list does not show the one you want, type its **owner** and
+  **repository** name under *Use a repository not listed* and press **Use**.
+  Choose this when the notes already live in a repository — for example, to
+  bring the **same notes to another device**.
 - **Create a new repository** — creates a fresh private repository under your
   own GitHub account:
   - The name is prefilled from your vault (`My Notes` → `obsidian-my-notes`); you can change it.
   - **Private** is on by default — strongly recommended.
   - Pressing **Create repository** with an empty name does nothing.
 
-So: reuse an existing repository to share the same notes across devices, and
-create a new one when you are starting fresh.
+Your vault maps to the **repository root**, and the plugin merges the two sides
+file by file. Files that only your vault has are uploaded; files that only the
+repository has are downloaded. A repository that already holds something else
+(for example, the plugin's own source code) will therefore mix with your notes —
+use a repository that is for notes.
 
-> **Use a repository for your notes, not for code.** The plugin maps your vault
-> to the repository root, so pointing it at a repository that already contains
-> something else (for example, the plugin's own source code) would mix the two.
-> The plugin refuses to start when both the repository and the vault already
-> have content — nothing is ever overwritten silently, and the choice is not
-> saved (the previous repository, if any, stays selected).
-
-### First-time behaviour
-
-Depending on the repository you choose:
+### What happens on the first sync
 
 | Repository | Vault | What happens |
 |---|---|---|
-| New or empty | anything | Your vault is committed and pushed as the first snapshot. |
-| Has content | empty | The repository is **cloned** into the vault. |
-| Has content | has content | **Stopped** with a message — choose an empty repository, or open an empty vault to clone into. |
+| New, or no commits yet | anything | Your vault is committed and pushed as the first snapshot. |
+| Has content | files the repository does not have | The repository is **cloned**, then your extra files — including the note Obsidian creates for a new vault — are **uploaded**. |
+| Has content | a file with different content at the same path | **Stopped.** Nothing is changed, and the plugin lists the conflicting paths. |
+
+**About the welcome note.** Obsidian writes a start note into every new vault
+(`Welcome.md`, `환영합니다.md`, and so on). It is an ordinary note that exists
+only in your vault, so it is never deleted: after a clone it is uploaded like
+any other note. A vault that holds nothing but that note can adopt an existing
+repository straight away.
+
+Before cloning, the plugin compares the repository's files with the vault's by
+path and content. Only a path that exists on **both** sides with **different**
+content stops it — that is the one case where cloning would overwrite one of the
+two. When that happens the previous repository (if any) stays selected and
+nothing is written.
 
 ---
 
@@ -168,12 +179,14 @@ the vault name.
 1. Install the plugin on the new device.
 2. Connect the **same GitHub account**.
 3. Pick the **same repository** you used on the first device.
-4. The plugin clones your notes into the vault.
+4. The plugin clones your notes into the vault. Files that exist only on the new
+   device — Obsidian's start note, or anything you already wrote — are uploaded
+   afterwards.
 
-> For the smoothest start, use an **empty vault** on the new device (do not copy
-> the folder over). If the vault already contains files that also exist in the
-> repository, the plugin stops rather than overwrite them. Move those notes out,
-> connect, then copy them back.
+> You do not need an empty vault. The plugin merges the two sides file by file;
+> the only thing that stops it is a file that exists at the same path with
+> different content on each side, and then it lists those paths and changes
+> nothing. Rename or move those files, connect, then put them back.
 
 ---
 
@@ -308,7 +321,9 @@ which holds your access token, is **always** excluded and cannot be synced.
 
 **`✗ Sync failed`** — Check your connection first. Then open **Settings → GitHub Repo Sync**; if you appear signed out, reconnect. GitHub tokens can be revoked, and reconnecting issues a fresh one.
 
-**"This repository already has content and this vault is not empty"** — The plugin will not overwrite either side. Pick a different (empty) repository, or create an empty vault and clone into it. Nothing was changed.
+**"Cannot merge this repository"** — The listed files exist at the same path with different content in your vault and in the repository, so cloning would overwrite one side. Nothing was changed and the previous repository (if any) is still selected. Rename or move those local files, choose the repository, then move them back — or choose a different repository.
+
+**Where does Obsidian's welcome note go?** Nowhere special. `Welcome.md` (or `환영합니다.md`, depending on your Obsidian language) exists only in your vault, so the first sync uploads it to the repository like any other note.
 
 **A file didn't sync, with a warning about "cannot sync across platforms"** — Rename the file so it is valid on Windows (no `< > : " | ? *`, no trailing dot or space, not a reserved name such as `CON`), and make sure no other file differs only by letter case.
 
@@ -330,7 +345,10 @@ No. The plugin runs entirely on your device and talks only to GitHub. There is n
 When both come online, the plugin detects the conflict and shows the resolution modal.
 
 **Can I use a vault that already has notes?**
-On the first device, yes — everything is pushed to the new repository. On later devices, connect into an **empty** vault and let it clone, so nothing is overwritten.
+Yes, on every device. The plugin merges your vault with the repository file by file: notes that only one side has are copied over, and files that exist at the same path with different content stop the setup and are listed so you can resolve them.
+
+**What happens to Obsidian's welcome note?**
+It is a normal note. If the repository does not have it, the first sync uploads it. The plugin never deletes or renames your files.
 
 **Can I use the same repository for two vaults?**
 No. One repository belongs to one vault. Use a separate repository per vault.
