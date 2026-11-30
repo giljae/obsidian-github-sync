@@ -91,3 +91,54 @@ export async function listRepos(
 
   return all;
 }
+
+interface GitRefResponse {
+  object: { sha: string; type: string };
+}
+
+interface GitTreeNode {
+  path: string;
+  mode: string;
+  type: string;
+  sha: string;
+  size?: number;
+}
+
+interface GitTreeResponse {
+  sha: string;
+  tree: GitTreeNode[];
+  truncated?: boolean;
+}
+
+/** Every file in a branch, by path, with its blob OID. */
+export interface RepoTree {
+  files: Map<string, string>;
+  /** GitHub capped the listing, so a path may be missing from `files`. */
+  truncated: boolean;
+}
+
+/**
+ * The repository's files on one branch, as path → blob OID. Directories and
+ * submodule entries are dropped: only blobs can collide with a vault file.
+ */
+export async function listRepoFiles(
+  token: string,
+  owner: string,
+  name: string,
+  branch: string
+): Promise<RepoTree> {
+  const ref = await ghFetch<GitRefResponse>(
+    `/repos/${owner}/${name}/git/ref/heads/${branch}`,
+    token
+  );
+  const tree = await ghFetch<GitTreeResponse>(
+    `/repos/${owner}/${name}/git/trees/${ref.object.sha}?recursive=1`,
+    token
+  );
+
+  const files = new Map<string, string>();
+  for (const node of tree.tree ?? []) {
+    if (node.type === "blob") files.set(node.path, node.sha);
+  }
+  return { files, truncated: tree.truncated === true };
+}
