@@ -11,19 +11,24 @@ import {
 import { StatusBarItem } from "./ui/status-bar";
 import { GithubRepoSyncSettingsTab } from "./ui/settings-tab";
 import { RepoPickerModal, type RepoChoice } from "./ui/repo-picker-modal";
+import { DEFAULT_REPO_PICKER_VIEW, type RepoPickerView } from "./ui/repo-picker-state";
 import { selectionForCreate, selectionForExisting, type RepoSelection } from "./util/repo-choice";
 import { ConflictModal } from "./ui/conflict-modal";
 import { GitSync } from "./sync/git-sync";
 import { SyncQueue } from "./sync/queue";
-import { createRepo, getRepo } from "./github/api";
+import { createRepo, getRepo, listRepoFiles } from "./github/api";
 import { PLUGIN_ID } from "./constants";
-import { decideReconcileAction } from "./util/reconcile";
+import { decideReconcileAction, type RepoSetupResult } from "./util/reconcile";
+import { planAdoption, adoptableRemotePaths, caseCollisions } from "./util/adopt";
+import { checkoutConflictPaths } from "./sync/git-sync";
+import { ReconcileBlockedModal } from "./ui/reconcile-modal";
 import { defaultExcludePatterns, isExcluded } from "./util/exclude";
 import type { UnsafePath } from "./util/path-safety";
 import {
   DEFAULT_SETTINGS,
   type ConflictFile,
   type PluginSettings,
+  type SyncResult,
   type SyncStatus,
 } from "./types";
 
@@ -40,6 +45,8 @@ export default class GithubRepoSyncPlugin extends Plugin {
   private syncQueue: SyncQueue | null = null;
   private settingsTab: GithubRepoSyncSettingsTab | null = null;
   private warnedUnsafe = new Set<string>();
+  /** The most recent sync's outcome, so callers can report failure. */
+  private lastSyncResult: SyncResult = { success: true, conflictFiles: [] };
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -146,12 +153,16 @@ export default class GithubRepoSyncPlugin extends Plugin {
     this.openRepoPicker();
   }
 
-  openRepoPicker(): void {
-    new RepoPickerModal(this.app, {
-      token: this.settings.githubToken,
-      vaultName: this.app.vault.getName(),
-      onChoose: (choice) => this.applyRepoChoice(choice),
-    }).open();
+  openRepoPicker(view: RepoPickerView = DEFAULT_REPO_PICKER_VIEW): void {
+    new RepoPickerModal(
+      this.app,
+      {
+        token: this.settings.githubToken,
+        vaultName: this.app.vault.getName(),
+        onChoose: (choice) => this.applyRepoChoice(choice),
+      },
+      view
+    ).open();
   }
 
   /** Re-render the settings tab after connection or repository state changes. */
@@ -180,19 +191,33 @@ export default class GithubRepoSyncPlugin extends Plugin {
         selection = selectionForCreate(username, choice.name);
       } else {
         const repo = await getRepo(token, choice.owner, choice.name);
+        if (!repo) {
+          throw new Error(
+            `Repository ${choice.owner}/${choice.name} was not found, or you do not have access to it.`
+          );
+        }
+        // `permissions` is present on authenticated lookups; only a definite
+        // "no push" is refused, so an omitted field cannot lock a user out.
+        if (repo.permissions?.push === false) {
+          throw new Error(
+            `${repo.full_name} is read-only for your account. Choose a repository you can push to.`
+          );
+        }
         selection = selectionForExisting(
-          choice.owner,
-          choice.name,
-          repo?.default_branch,
+          repo.owner.login,
+          repo.name,
+          repo.default_branch,
           choice.branch
         );
       }
       Object.assign(this.settings, selection);
 
-      if (await this.initializeRepo()) {
+      const result = await this.initializeRepo();
+      if (result.ok) {
         await this.saveSettings();
       } else {
         Object.assign(this.settings, previous);
+        this.showBlocked(result, `${selection.repoOwner}/${selection.repoName}`);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -202,6 +227,19 @@ export default class GithubRepoSyncPlugin extends Plugin {
     } finally {
       this.refreshSettingsTab();
     }
+  }
+
+  /** Explain a refusal, with the paths that stopped it. */
+  private showBlocked(result: RepoSetupResult, repo: string): void {
+    if (result.ok) return;
+    // The previous repository (if any) still works, so nothing is broken.
+    this.setStatus("idle");
+    new ReconcileBlockedModal(this.app, {
+      repo,
+      result,
+      onRetry: () => this.openRepoPicker(),
+      onChooseAnother: () => this.openRepoPicker(),
+    }).open();
   }
 
   private makeGitSync(): GitSync {
@@ -218,50 +256,166 @@ export default class GithubRepoSyncPlugin extends Plugin {
     });
   }
 
-  /** §10.1–10.2: reconcile the vault and the chosen repo without overwriting. */
-  private async initializeRepo(): Promise<boolean> {
-    if (!this.isConnected()) return false;
+  /**
+   * Bring the vault and the chosen repository together without overwriting
+   * either side: reuse an initialised checkout, push into a branchless
+   * repository, or adopt a populated one when no path holds different content.
+   */
+  private async initializeRepo(): Promise<RepoSetupResult> {
+    if (!this.isConnected()) {
+      throw new Error("Connect your GitHub account first.");
+    }
 
     this.setStatus("connecting");
     const sync = this.makeGitSync();
     const files = this.syncableFiles();
-    const alreadyInitialized = (await sync.isInitialized()) && (await sync.hasLocalBranch());
-    const remoteHasBranch = await sync.hasRemoteBranch();
+    const initialized = await sync.isInitialized();
+    const hasBranch = initialized && (await sync.hasLocalBranch());
+
+    if (initialized && !hasBranch) {
+      // A .git with other history (another repository, or a branch this vault
+      // does not use) must never be cloned over: the copy would be destroyed.
+      return { ok: false, reason: "existing-checkout" };
+    }
 
     const action = decideReconcileAction({
-      alreadyInitialized,
-      repoExists: true,
-      repoIsEmpty: !remoteHasBranch,
-      vaultHasFiles: files.length > 0,
+      alreadyInitialized: hasBranch,
+      repoHasBranch: await sync.hasRemoteBranch(),
     });
 
-    if (action === "block") {
-      this.setStatus("error", "repository not empty");
-      new Notice(
-        "This repository already has content and this vault is not empty. Open an empty vault to clone it, or choose an empty repository. Nothing was changed."
-      );
-      return false;
+    if (action === "reconnect") {
+      // Only reconnect when this checkout really contains the remote history;
+      // otherwise the two are different repositories sharing a branch name.
+      const tip = await sync.remoteCommit();
+      if (tip && !(await sync.hasCommitObject(tip))) {
+        return { ok: false, reason: "unrelated-history" };
+      }
+      await this.rebootSyncEngine();
+      return { ok: true };
     }
 
     if (action === "init-push") {
       await sync.initAndPush(files);
       new Notice(`Initialised ${this.settings.repoOwner}/${this.settings.repoName}.`);
-    } else if (action === "clone") {
-      const hadCommits = await sync.clone();
-      if (!hadCommits) await sync.initAndPush(files);
-      new Notice(`Cloned ${this.settings.repoOwner}/${this.settings.repoName}.`);
+      await this.rebootSyncEngine();
+      return { ok: true };
     }
 
-    await this.bootSyncEngine();
-    this.setStatus("idle");
-    return true;
+    return await this.adoptRepository(sync, files);
   }
 
-  async disconnect(): Promise<void> {
+  /**
+   * A populated repository can be adopted whenever no path holds different
+   * content on both sides. Files the repository does not have (such as the note
+   * Obsidian writes into a new vault) are uploaded by the sync that follows the
+   * clone; a real collision leaves the vault untouched and is reported by path.
+   */
+  private async adoptRepository(sync: GitSync, files: string[]): Promise<RepoSetupResult> {
+    const { repoOwner: owner, repoName: name, branch } = this.settings;
+    const remote = await listRepoFiles(this.settings.githubToken, owner, name, branch);
+
+    // Paths this plugin never syncs (the config folder, OS junk) are left out of
+    // the comparison: a clone keeps the vault's copy, but they must not be
+    // reported as something the user has to fix.
+    const synced = new Set(adoptableRemotePaths(remote.files, this.excludePatterns()));
+    const remoteSynced = new Map([...remote.files].filter(([path]) => synced.has(path)));
+
+    // Whatever exists locally at those paths can collide, whether or not this
+    // vault syncs it — a repository that commits .obsidian/ still overlaps.
+    const onDisk = await this.localVaultPaths();
+    const shared = [...remoteSynced.keys()].filter((path) => onDisk.has(path));
+    const local = await sync.localFileHashes(shared);
+
+    // A path that differs only by letter case is one file on macOS, Windows and
+    // iOS, so a clone would overwrite one side without a checkout conflict.
+    const caseClash = caseCollisions([...remoteSynced.keys()], [...onDisk]);
+    if (caseClash.length > 0) {
+      const paths = caseClash.map((c) => `${c.local} (repository has ${c.remote})`);
+      return { ok: false, reason: "collisions", paths };
+    }
+
+    const plan = planAdoption({ remote: remoteSynced, local });
+    if (plan.action === "block") {
+      return { ok: false, reason: "collisions", paths: plan.paths };
+    }
+
+    let cloned: boolean;
+    try {
+      cloned = await sync.clone();
+    } catch (err) {
+      // The repository changed between the listing and the clone.
+      const conflicts = checkoutConflictPaths(err);
+      if (conflicts === null) throw err;
+      return { ok: false, reason: "collisions", paths: conflicts, unverified: true };
+    }
+
+    if (!cloned) {
+      // The branch disappeared between the check and the clone.
+      await sync.initAndPush(files);
+      new Notice(`Initialised ${owner}/${name}.`);
+    }
+
+    await this.rebootSyncEngine();
+    if (!cloned) {
+      this.setStatus("idle");
+      return { ok: true };
+    }
+
+    const localOnly = files.filter((path) => !remoteSynced.has(path));
+    if (localOnly.length === 0) {
+      new Notice(`Cloned ${owner}/${name}.`);
+      this.setStatus("idle");
+      return { ok: true };
+    }
+
+    const upload = await this.runFullSync();
+    if (!upload.success) {
+      // The clone stands, but claiming the files were uploaded would be a lie.
+      return { ok: false, reason: "upload-failed", error: upload.error ?? "unknown error" };
+    }
+    new Notice(`Cloned ${owner}/${name} and uploaded ${localOnly.length} local file(s).`);
+    this.setStatus("idle");
+    return { ok: true };
+  }
+
+  /**
+   * Every path on disk, syncable or not. The config folder is not in
+   * `vault.getFiles()`, so the vault listing alone would miss the paths a
+   * repository most often shares (`.obsidian/app.json`).
+   */
+  private async localVaultPaths(): Promise<Set<string>> {
+    const paths = new Set(this.app.vault.getFiles().map((file) => file.path));
+    const configDir = this.app.vault.configDir;
+    if (configDir && !this.settings.includeConfigDir) {
+      for (const path of await this.listFilesRecursive(configDir)) paths.add(path);
+    }
+    return paths;
+  }
+
+  private async listFilesRecursive(dir: string): Promise<string[]> {
+    const adapter = this.app.vault.adapter;
+    const listing = await adapter.list(dir).catch(() => null);
+    if (!listing) return [];
+    const out = [...listing.files];
+    for (const folder of listing.folders) out.push(...(await this.listFilesRecursive(folder)));
+    return out;
+  }
+
+  /** Drop the current engine and start a fresh one against the current settings. */
+  private async rebootSyncEngine(): Promise<void> {
+    this.resetSyncEngine();
+    await this.bootSyncEngine();
+    this.setStatus("idle");
+  }
+
+  private resetSyncEngine(): void {
     this.syncQueue?.stop();
     this.syncQueue = null;
     this.gitSync = null;
+  }
 
+  async disconnect(): Promise<void> {
+    this.resetSyncEngine();
     this.settings.githubToken = "";
     this.settings.githubUsername = "";
     this.settings.repoOwner = "";
@@ -283,6 +437,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
     this.syncQueue = new SyncQueue(
       async (changed) => {
         const result = await gitSync.sync(changed);
+        this.lastSyncResult = result;
         if (result.conflictFiles.length > 0) this.showConflictModal(result.conflictFiles);
         return result;
       },
@@ -353,10 +508,11 @@ export default class GithubRepoSyncPlugin extends Plugin {
   }
 
   /** Enqueue every syncable file and run one full sync. */
-  private async runFullSync(): Promise<void> {
-    if (!this.syncQueue) return;
+  private async runFullSync(): Promise<SyncResult> {
+    if (!this.syncQueue) return { success: false, conflictFiles: [], error: "not connected" };
     for (const path of this.syncableFiles()) this.syncQueue.enqueue(path);
     await this.syncQueue.flushNow();
+    return this.lastSyncResult;
   }
 
   async triggerManualSync(): Promise<void> {

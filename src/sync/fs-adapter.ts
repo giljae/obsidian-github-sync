@@ -36,7 +36,7 @@ export interface FsPromises {
   unlink(path: string): Promise<void>;
   readdir(path: string): Promise<string[]>;
   mkdir(path: string, options?: unknown): Promise<void>;
-  rmdir(path: string): Promise<void>;
+  rmdir(path: string, opts?: { recursive?: boolean }): Promise<void>;
   stat(path: string): Promise<FsStats>;
   lstat(path: string): Promise<FsStats>;
   readlink(path: string): Promise<string>;
@@ -63,15 +63,20 @@ class AdapterFs implements FsPromises {
 
   /** Absolute (isomorphic-git) path → vault-relative (adapter) path. */
   private relative(path: string): string {
-    const normalised = path.replace(/\\/g, "/");
+    // isomorphic-git joins paths as `${dir}/${fullpath}`, so an empty vaultPath
+    // ("mobile, no base path") yields "./" and "./a.md" rather than "." / "a.md".
+    const normalised = path.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
     const insideBase =
       this.base !== "" &&
       (normalised === this.base || normalised.startsWith(`${this.base}/`));
     if (insideBase) {
-      return normalised.slice(this.base.length).replace(/^\/+/, "");
+      return normalised.slice(this.base.length).replace(/^\/+/, "").replace(/^\.\/+/, "");
     }
-    if (normalised === "." || normalised === "/") return "";
-    return normalised.replace(/^\/+/, "");
+    // "." and "./" (and "/." when isomorphic-git joins an empty dir) mean the root.
+    if (normalised === "." || normalised === "/" || normalised === "./" || normalised === "/.") {
+      return "";
+    }
+    return normalised.replace(/^\/+/, "").replace(/^\.\/+/, "");
   }
 
   private async makeParent(relativePath: string): Promise<void> {
@@ -134,8 +139,12 @@ class AdapterFs implements FsPromises {
     }
   }
 
-  async rmdir(): Promise<void> {
-    /* isomorphic-git only uses this during cleanup — a no-op is safe */
+  async rmdir(path: string, opts?: { recursive?: boolean }): Promise<void> {
+    try {
+      await this.adapter.rmdir(this.relative(path), opts?.recursive === true);
+    } catch {
+      /* already gone */
+    }
   }
 
   async stat(path: string): Promise<FsStats> {

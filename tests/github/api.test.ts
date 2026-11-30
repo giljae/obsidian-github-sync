@@ -10,6 +10,7 @@ import {
   createRepo,
   repoExists,
   listRepos,
+  listRepoFiles,
 } from "../../src/github/api";
 
 function res(status: number, json: unknown) {
@@ -82,4 +83,46 @@ it("listRepos paginates until a short page", async () => {
 it("throws on other >=400", async () => {
   __setRequestUrlHandler(() => res(500, { message: "boom" }));
   await expect(getAuthenticatedUser("tok")).rejects.toThrow(/500/);
+});
+
+it("listRepoFiles resolves the branch then reads the recursive tree", async () => {
+  __setRequestUrlHandler((p) => {
+    calls.push(p);
+    if (p.url.includes("/git/ref/heads/")) return res(200, { object: { sha: "commit1", type: "commit" } });
+    return res(200, {
+      truncated: false,
+      tree: [
+        { path: "a.md", mode: "100644", type: "blob", sha: "blob-a" },
+        { path: "notes", mode: "040000", type: "tree", sha: "tree-1" },
+        { path: "vendor", mode: "160000", type: "commit", sha: "sub" },
+      ],
+    });
+  });
+
+  const tree = await listRepoFiles("tok", "me", "notes", "trunk");
+
+  expect(calls[0].url).toBe("https://api.github.com/repos/me/notes/git/ref/heads/trunk");
+  expect(calls[1].url).toBe("https://api.github.com/repos/me/notes/git/trees/commit1?recursive=1");
+  expect([...tree.files]).toEqual([["a.md", "blob-a"]]);
+  expect(tree.truncated).toBe(false);
+});
+
+it("listRepoFiles reports a truncated tree", async () => {
+  __setRequestUrlHandler((p) =>
+    p.url.includes("/git/ref/")
+      ? res(200, { object: { sha: "c" } })
+      : res(200, { truncated: true, tree: [] })
+  );
+  expect((await listRepoFiles("tok", "me", "notes", "main")).truncated).toBe(true);
+});
+
+it("listRepoFiles encodes each part of a branch name", async () => {
+  __setRequestUrlHandler((p) => {
+    calls.push(p);
+    return p.url.includes("/git/ref/")
+      ? res(200, { object: { sha: "c" } })
+      : res(200, { truncated: false, tree: [] });
+  });
+  await listRepoFiles("tok", "me", "notes", "feature/#12");
+  expect(calls[0].url).toBe("https://api.github.com/repos/me/notes/git/ref/heads/feature%2F%2312");
 });

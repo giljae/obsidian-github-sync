@@ -31,6 +31,17 @@ function errCode(err: unknown): string | undefined {
   return (err as { code?: string } | null)?.code;
 }
 
+/**
+ * File paths a checkout refused to overwrite, or null for any other error.
+ * `git clone` throws this when the vault holds different content at a path the
+ * repository also has — the one case adoption must not push through.
+ */
+export function checkoutConflictPaths(err: unknown): string[] | null {
+  if (errCode(err) !== "CheckoutConflictError") return null;
+  const paths = (err as { data?: { filepaths?: string[] } }).data?.filepaths;
+  return Array.isArray(paths) ? paths : [];
+}
+
 function timestamp(): string {
   return new Date().toISOString().replace("T", " ").slice(0, 19);
 }
@@ -108,6 +119,21 @@ export class GitSync {
     return Boolean((await this.remoteHeads())[this.ref]);
   }
 
+  /** The branch tip on the remote, or null when the branch does not exist. */
+  async remoteCommit(): Promise<string | null> {
+    return (await this.remoteHeads())[this.ref] ?? null;
+  }
+
+  /** Whether this checkout already holds the given commit. */
+  async hasCommitObject(oid: string): Promise<boolean> {
+    try {
+      await git.readCommit({ fs: this.fs, dir: this.dir, oid });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async remoteHeads(): Promise<Record<string, string>> {
     const info = await git.getRemoteInfo({
       http: this.http,
@@ -142,6 +168,27 @@ export class GitSync {
     if (!(await this.hasRemoteBranch())) return false;
     await git.clone({ ...this.remote(), singleBranch: true, ref: this.ref });
     return this.hasLocalBranch();
+  }
+
+  /**
+   * Blob OIDs for the given vault paths, in git's own hashing, so they can be
+   * compared with the repository's tree listing. Unreadable paths are skipped:
+   * a file that cannot be read simply is not compared.
+   */
+  async localFileHashes(paths: string[]): Promise<Map<string, string>> {
+    const hashes = new Map<string, string>();
+    for (const path of paths) {
+      let data: Uint8Array;
+      try {
+        const raw = await this.fs.promises.readFile(`${this.dir}/${path}`);
+        data = typeof raw === "string" ? new TextEncoder().encode(raw) : new Uint8Array(raw);
+      } catch {
+        continue;
+      }
+      const { oid } = await git.hashBlob({ object: data });
+      hashes.set(path, oid);
+    }
+    return hashes;
   }
 
   /** First-time setup. Idempotent, so it is safe to retry after a failure. */

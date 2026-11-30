@@ -29,17 +29,22 @@ export class RepoPickerModal extends Modal {
   private panelsEl: HTMLElement | null = null;
   private readonly tabButtons: Partial<Record<RepoPickerView, HTMLElement>> = {};
 
-  constructor(app: App, private opts: RepoPickerOptions) {
+  constructor(
+    app: App,
+    private opts: RepoPickerOptions,
+    private initialView: RepoPickerView = DEFAULT_REPO_PICKER_VIEW
+  ) {
     super(app);
   }
 
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.view = this.initialView;
     new Setting(contentEl).setName("Select a repository").setHeading();
     contentEl.createEl("p", {
       cls: "setting-item-description",
-      text: "Choose a private repository for this vault, or create a new one. Notes live in their own repo — never the plugin's own source repo.",
+      text: "Your vault maps to the repository root. Choose a private repository you already have, or create a new one; files that exist only in the vault are uploaded.",
     });
 
     this.renderTabs(contentEl);
@@ -90,8 +95,35 @@ export class RepoPickerModal extends Modal {
         })
     );
 
+    this.renderManualEntry(container);
+
     this.listEl = container.createDiv({ cls: "github-repo-sync-repo-list" });
     this.renderList();
+  }
+
+  /** For repositories the list does not show (paging, a team, a typo in the filter). */
+  private renderManualEntry(container: HTMLElement): void {
+    let owner = "";
+    let name = "";
+    new Setting(container)
+      .setName("Use a repository not listed")
+      .setDesc("Type the owner and repository name.")
+      .addText((text) =>
+        text.setPlaceholder("owner").onChange((value) => {
+          owner = value.trim();
+        })
+      )
+      .addText((text) =>
+        text.setPlaceholder("repository").onChange((value) => {
+          name = value.trim();
+        })
+      )
+      .addButton((button) =>
+        button.setButtonText("Use").onClick(() => {
+          if (!owner || !name) return;
+          void this.chooseManual(owner, name);
+        })
+      );
   }
 
   private renderCreatePanel(container: HTMLElement): void {
@@ -179,17 +211,27 @@ export class RepoPickerModal extends Modal {
 
     for (const item of items) {
       const row = this.listEl.createDiv({ cls: "github-repo-sync-repo-row" });
-      const title = row.createDiv({ cls: "github-repo-sync-repo-title" });
+      const main = row.createDiv({ cls: "github-repo-sync-repo-main" });
+      const title = main.createDiv({ cls: "github-repo-sync-repo-title" });
       title.createSpan({ text: item.fullName });
       title.createSpan({
         cls: "github-repo-sync-repo-badge",
         text: item.private ? "private" : "public",
       });
-      row.createDiv({
+      main.createDiv({
         cls: "setting-item-description",
         text: `default branch: ${item.defaultBranch}`,
       });
       row.addEventListener("click", () => void this.choose(item));
+
+      const action = row.createEl("button", {
+        text: "Use this repository",
+        cls: "github-repo-sync-repo-action",
+      });
+      action.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void this.choose(item);
+      });
     }
   }
 
@@ -200,6 +242,12 @@ export class RepoPickerModal extends Modal {
       name: item.name,
       branch: item.defaultBranch,
     });
+    this.close();
+  }
+
+  private async chooseManual(owner: string, name: string): Promise<void> {
+    // The repository's real default branch replaces this in applyRepoChoice.
+    await this.opts.onChoose({ kind: "existing", owner, name, branch: "main" });
     this.close();
   }
 }
