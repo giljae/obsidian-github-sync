@@ -15,7 +15,12 @@ export interface ReconcileInput {
 /** Why a repository could not be used, in terms the UI can render. */
 export type RepoSetupResult =
   | { ok: true }
-  | { ok: false; reason: "collisions"; paths: string[] }
+  /**
+   * `unverified` marks paths reported by a failed checkout rather than by the
+   * content comparison: checkout also refuses a mode change or a file where the
+   * repository has a folder, so their cause must not be described as content.
+   */
+  | { ok: false; reason: "collisions"; paths: string[]; unverified?: true }
   /** This vault already has a git history; cloning over it would destroy it. */
   | { ok: false; reason: "existing-checkout"; detail: string }
   /** The repository's history is unrelated to this vault's. */

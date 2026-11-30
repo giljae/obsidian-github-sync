@@ -34,7 +34,9 @@ export class ReconcileBlockedModal extends Modal {
     if (result.reason === "collisions") {
       contentEl.createEl("p", {
         cls: "setting-item-description",
-        text: `These paths already exist here and in ${repo} with different content, so cloning would overwrite one of them:`,
+        text: result.unverified
+          ? `These paths could not be written from ${repo} without overwriting what is here:`
+          : `These paths already exist here and in ${repo} with different content, so cloning would overwrite one of them:`,
       });
       const list = contentEl.createEl("ul", { cls: "github-repo-sync-blocked-paths" });
       for (const path of result.paths.slice(0, 50)) list.createEl("li", { text: path });

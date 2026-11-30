@@ -346,7 +346,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
       // The repository changed between the listing and the clone.
       const conflicts = checkoutConflictPaths(err);
       if (conflicts === null) throw err;
-      return { ok: false, reason: "collisions", paths: conflicts };
+      return { ok: false, reason: "collisions", paths: conflicts, unverified: true };
     }
 
     if (!cloned) {

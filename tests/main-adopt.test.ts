@@ -156,10 +156,13 @@ describe("initializeRepo", () => {
         },
       },
     });
+    // `unverified`: checkout also refuses a mode change or a file where the
+    // repository has a folder, so the modal must not claim the content differs.
     expect(await (plugin as any).initializeRepo()).toEqual({
       ok: false,
       reason: "collisions",
       paths: ["a.md"],
+      unverified: true,
     });
   });
 
