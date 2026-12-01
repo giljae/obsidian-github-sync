@@ -24,17 +24,19 @@ jobs:
 
       - name: Check the tag matches the manifest version
         run: |
-          VERSION=$(node -p "require('./manifest.json').version")
-          if [ "$VERSION" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match manifest.json version ${VERSION}"
+          TAG="${GITHUB_REF_NAME#v}"
+          MANIFEST=$(node -p "require('./manifest.json').version")
+          if [ "$MANIFEST" != "$TAG" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} (version ${TAG}) does not match manifest.json version ${MANIFEST}"
             exit 1
           fi
+          echo "VERSION=$TAG" >> "$GITHUB_ENV"
 
       - name: Check versions.json lists the version
         run: |
           node -e "const v=require('./versions.json'); if(!v[process.env.VERSION]){console.error('versions.json is missing '+process.env.VERSION);process.exit(1)}"
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ env.VERSION }}
 
       - name: Build
         run: npm run build
