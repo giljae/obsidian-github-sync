@@ -39,21 +39,46 @@ export class DeviceFlowModal extends Modal {
       const flow = await requestDeviceCode();
       if (this.cancelled) return;
 
-      status.setText("In your browser, open the link below and type this code.");
-      contentEl.createEl("a", { text: flow.verification_uri, href: flow.verification_uri });
+      status.setText("Open GitHub in your browser and enter this code:");
       contentEl.createDiv({ text: flow.user_code, cls: "github-repo-sync-user-code" });
+
+      new Setting(contentEl)
+        .addButton((b) =>
+          b
+            .setButtonText("Open GitHub")
+            .setCta()
+            .onClick(() => window.open(flow.verification_uri, "_blank"))
+        )
+        .addButton((b) =>
+          b.setButtonText("Copy code").onClick(async () => {
+            await navigator.clipboard.writeText(flow.user_code);
+            new Notice("Code copied.");
+          })
+        );
+
       contentEl.createEl("p", {
         cls: "setting-item-description",
-        text: "Waiting for you to finish in the browser…",
+        text: `${flow.verification_uri} — Waiting for authorization…`,
       });
-      window.open(flow.verification_uri, "_blank");
 
       const token = await pollForToken(flow.device_code, flow.interval, flow.expires_in);
       if (this.cancelled) return;
 
-      const user = await getAuthenticatedUser(token);
-      await this.opts.onConnected(token, user.login);
-      new Notice(`Connected as @${user.login}.`);
+      status.setText("Authorized. Saving connection…");
+      let username = "";
+      try {
+        const user = await getAuthenticatedUser(token);
+        username = user.login;
+      } catch {
+        // Token is valid; profile lookup can fail briefly on mobile after browser handoff.
+      }
+
+      await this.opts.onConnected(token, username);
+      if (username) {
+        new Notice(`Connected as @${username}.`);
+      } else {
+        new Notice("Connected to GitHub. Loading account name…");
+      }
       this.close();
     } catch (err) {
       if (this.cancelled) return;

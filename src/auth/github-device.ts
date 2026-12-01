@@ -1,6 +1,7 @@
 import { httpRequest } from "../http";
 import { CLIENT_ID, GITHUB_DEVICE_URL, GITHUB_TOKEN_URL } from "../constants";
 import type { DeviceFlowResponse } from "../types";
+import { isTransientNetworkError } from "../util/network";
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -48,17 +49,23 @@ export async function pollForToken(
     await sleep(interval * 1000);
     waited += interval;
 
-    const response = await httpRequest({
-      url: GITHUB_TOKEN_URL,
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({
-        client_id: CLIENT_ID,
-        device_code: deviceCode,
-        grant_type: DEVICE_GRANT,
-      }),
-      throw: false,
-    });
+    let response;
+    try {
+      response = await httpRequest({
+        url: GITHUB_TOKEN_URL,
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_id: CLIENT_ID,
+          device_code: deviceCode,
+          grant_type: DEVICE_GRANT,
+        }),
+        throw: false,
+      });
+    } catch (err) {
+      if (isTransientNetworkError(err)) continue;
+      throw err;
+    }
 
     const data = response.json as TokenResponse;
     if (data.access_token) return data.access_token;

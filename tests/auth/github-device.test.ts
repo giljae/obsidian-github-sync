@@ -67,3 +67,15 @@ it("pollForToken rejects on access_denied", async () => {
   __setRequestUrlHandler(() => res(200, { error: "access_denied" }));
   await expect(pollForToken("dev", 1, 900, async () => {})).rejects.toThrow(/denied/i);
 });
+
+it("pollForToken continues after transient requestUrl failures", async () => {
+  let polls = 0;
+  __setRequestUrlHandler(() => {
+    polls++;
+    if (polls === 1) throw new Error("Unable to resolve host github.com");
+    return res(200, { access_token: "tok" });
+  });
+  const token = await pollForToken("dev", 1, 900, async () => {});
+  expect(token).toBe("tok");
+  expect(polls).toBe(2);
+});

@@ -19,13 +19,18 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     const s = this.plugin.settings;
-    const connected = Boolean(s.githubToken && s.githubUsername);
+    const connected = Boolean(s.githubToken);
     const repoRow = repositoryRow(s);
     const chosen = Boolean(s.repoOwner && s.repoName);
+    const accountDesc = connected
+      ? s.githubUsername
+        ? `Signed in as @${s.githubUsername}`
+        : "Signed in. Loading your GitHub account name…"
+      : "";
 
     const account: SettingDefinitionItem[] = connected
       ? [
-          { name: "Connected account", desc: `Signed in as @${s.githubUsername}` },
+          { name: "Connected account", desc: accountDesc },
           {
             name: "Repository",
             desc: repoRow.description,
@@ -39,6 +44,15 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
                   return button;
                 });
               });
+            },
+          },
+          {
+            name: "Test network",
+            desc: "Check whether Obsidian can reach github.com and api.github.com from this device.",
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText("Test network").onClick(() => void this.plugin.testGitHubConnectivity())
+              );
             },
           },
           {
@@ -60,6 +74,35 @@ export class GithubRepoSyncSettingsTab extends PluginSettingTab {
             render: (setting) => {
               setting.addButton((button) =>
                 button.setButtonText("Connect GitHub").setCta().onClick(() => this.connect())
+              );
+            },
+          },
+          {
+            name: "Personal access token",
+            desc: 'Paste a token with repo scope if device login fails on mobile. Create one at github.com/settings/tokens.',
+            render: (setting) => {
+              let value = "";
+              setting.addText((text) => {
+                text.inputEl.type = "password";
+                text.setPlaceholder("ghp_… or github_pat_…");
+                text.onChange((v) => {
+                  value = v;
+                });
+                return text;
+              });
+              setting.addButton((button) =>
+                button.setButtonText("Save token").onClick(() => {
+                  void this.plugin.connectWithPersonalAccessToken(value).then(() => this.update());
+                })
+              );
+            },
+          },
+          {
+            name: "Test network",
+            desc: "Check whether Obsidian can reach GitHub before signing in.",
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText("Test network").onClick(() => void this.plugin.testGitHubConnectivity())
               );
             },
           },

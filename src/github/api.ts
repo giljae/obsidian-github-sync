@@ -1,6 +1,7 @@
 import { httpRequest } from "../http";
 import { GITHUB_API_BASE } from "../constants";
 import type { GitHubRepo, GitHubUser } from "../types";
+import { withTransientRetry } from "../util/network";
 
 interface RequestOptions {
   method?: string;
@@ -17,13 +18,18 @@ function authHeaders(token: string): Record<string, string> {
 }
 
 async function ghFetch<T>(path: string, token: string, options: RequestOptions = {}): Promise<T> {
-  const response = await httpRequest({
-    url: `${GITHUB_API_BASE}${path}`,
-    method: options.method ?? "GET",
-    headers: authHeaders(token),
-    body: options.body ? JSON.stringify(options.body) : undefined,
-    throw: false,
-  });
+  let response;
+  try {
+    response = await httpRequest({
+      url: `${GITHUB_API_BASE}${path}`,
+      method: options.method ?? "GET",
+      headers: authHeaders(token),
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      throw: false,
+    });
+  } catch (err) {
+    throw err;
+  }
 
   if (response.status >= 400) {
     const err = response.json as { message?: string } | undefined;
@@ -34,7 +40,24 @@ async function ghFetch<T>(path: string, token: string, options: RequestOptions =
 }
 
 export async function getAuthenticatedUser(token: string): Promise<GitHubUser> {
-  return ghFetch<GitHubUser>("/user", token);
+  return withTransientRetry(() => ghFetch<GitHubUser>("/user", token));
+}
+
+/** Lightweight reachability check for settings diagnostics (no auth). */
+export async function probeGitHubHosts(): Promise<{ githubCom: boolean; apiGithubCom: boolean }> {
+  const probe = async (url: string): Promise<boolean> => {
+    try {
+      const response = await httpRequest({ url, method: "GET", throw: false });
+      return response.status > 0 && response.status < 500;
+    } catch {
+      return false;
+    }
+  };
+  const [githubCom, apiGithubCom] = await Promise.all([
+    probe("https://github.com"),
+    probe("https://api.github.com"),
+  ]);
+  return { githubCom, apiGithubCom };
 }
 
 /** Look up a single repo. Returns null when it does not exist (404). */

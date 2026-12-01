@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   __setRequestUrlHandler,
   __resetObsidian,
@@ -34,6 +34,29 @@ it("getAuthenticatedUser hits GET /user with a bearer token", async () => {
   expect(calls[0].method ?? "GET").toBe("GET");
   expect(calls[0].url).toBe("https://api.github.com/user");
   expect(calls[0].headers?.Authorization).toBe("Bearer tok");
+});
+
+describe("getAuthenticatedUser retry", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("retries after transient requestUrl failures", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    __setRequestUrlHandler(() => {
+      attempts++;
+      if (attempts === 1) {
+        throw new Error('Unable to resolve host "api.github.com"');
+      }
+      return res(200, { login: "mobile", id: 1 });
+    });
+
+    const promise = getAuthenticatedUser("tok");
+    await vi.runAllTimersAsync();
+    await expect(promise).resolves.toMatchObject({ login: "mobile" });
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  });
 });
 
 it("getRepo returns null on 404 and the object on 200", async () => {

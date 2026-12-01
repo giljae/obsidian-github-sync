@@ -111,9 +111,11 @@ Do this on **every device**, with the **same GitHub account**.
    ```
 
 3. Your browser opens automatically. Enter the code, review the access request (it asks for access to **private repositories**), and click **Authorize**.
-4. Obsidian shows `Connected as @your-username.` and opens the repository picker.
+4. Obsidian shows `Connected as @your-username.` (or *Loading account name…* briefly on mobile) and opens the repository picker.
 
 > The code expires after 15 minutes. If it expires, click **Connect GitHub** again.
+>
+> On **Android/iOS**, keep Obsidian in the foreground while you authorize in the browser, or use split screen. If device login still fails, paste a **personal access token** under the same settings section, or use **Test network** to see whether Obsidian can reach `api.github.com`.
 
 ---
 
@@ -323,6 +325,8 @@ which holds your access token, is **always** excluded and cannot be synced.
 **"Device code expired"** — The code lasts 15 minutes. Click **Connect GitHub** again for a fresh one.
 
 **"Access denied"** — You cancelled the browser approval. Click **Connect GitHub** to try again.
+
+**Connected in the browser but Obsidian says "Connection failed" / `api.github.com`** — The plugin now saves your token as soon as GitHub approves it and retries account lookup. Update to the latest release, try **Connect GitHub** again with Obsidian in the foreground, or paste a **personal access token**. Use **Test network**; if `api.github.com` fails only inside Obsidian, check battery/network restrictions for the app.
 
 **`✗ Sync failed`** — Check your connection first. Then open **Settings → GitHub Repo Sync**; if you appear signed out, reconnect. GitHub tokens can be revoked, and reconnecting issues a fresh one.
 

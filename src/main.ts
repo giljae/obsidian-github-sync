@@ -16,7 +16,7 @@ import { selectionForCreate, selectionForExisting, type RepoSelection } from "./
 import { ConflictModal } from "./ui/conflict-modal";
 import { GitSync } from "./sync/git-sync";
 import { SyncQueue } from "./sync/queue";
-import { createRepo, getRepo, listRepoFiles } from "./github/api";
+import { createRepo, getAuthenticatedUser, getRepo, listRepoFiles, probeGitHubHosts } from "./github/api";
 import { PLUGIN_ID } from "./constants";
 import { decideReconcileAction, type RepoSetupResult } from "./util/reconcile";
 import { planAdoption, adoptableRemotePaths, caseCollisions } from "./util/adopt";
@@ -69,6 +69,8 @@ export default class GithubRepoSyncPlugin extends Plugin {
 
     this.registerVaultEvents();
     this.registerFocusSync();
+
+    void this.resolveGithubUsername();
 
     if (this.isConnected()) {
       await this.bootSyncEngine();
@@ -126,7 +128,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
 
   private isConnected(): boolean {
     const s = this.settings;
-    return Boolean(s.githubToken && s.githubUsername && s.repoOwner && s.repoName);
+    return Boolean(s.githubToken && s.repoOwner && s.repoName);
   }
 
   // ── Status ──────────────────────────────────────────────────────────────────
@@ -148,9 +150,56 @@ export default class GithubRepoSyncPlugin extends Plugin {
 
   async onConnected(token: string, username: string): Promise<void> {
     this.settings.githubToken = token;
-    this.settings.githubUsername = username;
+    if (username) this.settings.githubUsername = username;
     await this.saveSettings();
+    this.refreshSettingsTab();
+    if (!this.settings.githubUsername) {
+      void this.resolveGithubUsername();
+    }
     this.openRepoPicker();
+  }
+
+  /** Paste a fine-grained or classic PAT (repo scope) when device flow is unreliable. */
+  async connectWithPersonalAccessToken(token: string): Promise<void> {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      new Notice("Enter a personal access token first.");
+      return;
+    }
+    await this.onConnected(trimmed, "");
+    void this.resolveGithubUsername().then(() => {
+      if (this.settings.githubUsername) {
+        new Notice(`Signed in as @${this.settings.githubUsername}.`);
+      }
+    });
+  }
+
+  /** Fill in githubUsername after connect when the profile lookup was delayed. */
+  async resolveGithubUsername(): Promise<void> {
+    if (!this.settings.githubToken || this.settings.githubUsername) return;
+    try {
+      const user = await getAuthenticatedUser(this.settings.githubToken);
+      this.settings.githubUsername = user.login;
+      await this.saveSettings();
+      this.refreshSettingsTab();
+    } catch {
+      // Transient; focus handler and later sync attempts retry.
+    }
+  }
+
+  async ensureGithubUsername(): Promise<string | null> {
+    if (this.settings.githubUsername) return this.settings.githubUsername;
+    await this.resolveGithubUsername();
+    return this.settings.githubUsername || null;
+  }
+
+  async testGitHubConnectivity(): Promise<void> {
+    const result = await probeGitHubHosts();
+    const parts = [
+      result.githubCom ? "github.com: OK" : "github.com: failed",
+      result.apiGithubCom ? "api.github.com: OK" : "api.github.com: failed",
+    ];
+    new Notice(parts.join(" · "));
   }
 
   openRepoPicker(view: RepoPickerView = DEFAULT_REPO_PICKER_VIEW): void {
@@ -172,9 +221,15 @@ export default class GithubRepoSyncPlugin extends Plugin {
 
   async applyRepoChoice(choice: RepoChoice): Promise<void> {
     const token = this.settings.githubToken;
-    const username = this.settings.githubUsername;
-    if (!token || !username) {
+    if (!token) {
       new Notice("Connect your GitHub account first.");
+      return;
+    }
+    const username = (await this.ensureGithubUsername()) ?? "";
+    if (choice.kind === "create" && !username) {
+      new Notice(
+        "Could not load your GitHub username yet. Wait a moment and try again, or check Settings → Test network."
+      );
       return;
     }
 
@@ -248,7 +303,7 @@ export default class GithubRepoSyncPlugin extends Plugin {
       adapter: this.app.vault.adapter,
       vaultPath: this.getVaultPath(),
       token: s.githubToken,
-      username: s.githubUsername,
+      username: s.githubUsername || "oauth2",
       repoName: s.repoName,
       branch: s.branch,
       remoteUrl: `https://github.com/${s.repoOwner}/${s.repoName}.git`,
@@ -492,12 +547,13 @@ export default class GithubRepoSyncPlugin extends Plugin {
   }
 
   private registerFocusSync(): void {
-    const maybePull = () => {
+    const onForeground = () => {
+      void this.resolveGithubUsername();
       if (this.settings.syncOnFocus) void this.pullRemoteChanges();
     };
-    this.registerDomEvent(window, "focus", maybePull);
+    this.registerDomEvent(window, "focus", onForeground);
     this.registerDomEvent(document, "visibilitychange", () => {
-      if (!document.hidden) maybePull();
+      if (!document.hidden) onForeground();
     });
   }
 
